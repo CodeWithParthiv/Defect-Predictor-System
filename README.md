@@ -137,23 +137,24 @@ python scripts/predict.py path/to/project --pdf report.pdf --csv report.csv
 
 ---
 
-## Public demo (Hugging Face Space)
+## Public demo (Streamlit Community Cloud)
 
-`space/space_app.py` is a Gradio front end on the same pipeline: paste a public GitHub or GitLab
-URL and get the ranked files, hotspots, findings and CSV/JSON downloads. It has no accounts or
-database, and lower limits (600 source files, one analysis at a time).
+`demo/streamlit_app.py` is a small front end on the same pipeline: paste a public GitHub or
+GitLab URL (and optionally a branch, tag or commit) and get the ranked files, hotspots, findings
+and CSV/JSON downloads. No accounts or database; lower limits (600 source files, 60 MB, one
+analysis at a time, results cached for an hour).
 
 ```bash
-python scripts/build_space.py          # writes dist/space
-cd dist/space
-git init && git lfs install && git lfs track "*.joblib"
-git add . && git commit -m "Deploy"
-git remote add origin https://huggingface.co/spaces/<user>/<space-name>
-git push -u origin main
+pip install -r demo/requirements.txt
+streamlit run demo/streamlit_app.py
 ```
 
-Create the Space first on huggingface.co (SDK: Gradio, free CPU hardware). The models are larger
-than 10 MB, so the Space repository needs Git LFS.
+To deploy for free: sign in at [share.streamlit.io](https://share.streamlit.io) with GitHub,
+choose **Create app** → this repository, branch `main`, main file `demo/streamlit_app.py`, and in
+**Advanced settings** pick Python 3.11.
+
+A Gradio version for Hugging Face Spaces is in `space/` (`python scripts/build_space.py`), but
+Hugging Face now requires a PRO subscription for Python Spaces.
 
 ---
 

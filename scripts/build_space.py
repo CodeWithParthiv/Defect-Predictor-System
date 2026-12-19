@@ -39,6 +39,8 @@ Paste a public GitHub or GitLab URL to rank its files by defect risk, with SHAP 
 ruff/bandit findings and Git hotspots. This Space runs the analysis pipeline of the open-source
 Defect Predictor web app; the full app (accounts, saved reports, PDF export, retraining) is
 self-hosted.
+
+Source code: https://github.com/CodeWithParthiv/Defect-Predictor-System
 """
 
 
