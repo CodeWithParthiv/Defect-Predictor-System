@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Unit and integration tests
+        run: python -m pytest tests/unit tests/integration -q
+      - name: Browser tests (headless Chrome)
+        run: python -m pytest tests/selenium -q
+      - name: Self-checks
+        run: |
+          python -m app.metrics.process_metrics
+          python -m app.ml.calibration
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t defect-predictor .
+      - name: Start container and check /health
+        run: |
+          docker run -d --name sdp -p 5000:5000 -e SECRET_KEY=ci-only -e SEED_DEMO_DATA=1 defect-predictor
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5000/health; then exit 0; fi
+            sleep 2
+          done
+          docker logs sdp
+          exit 1

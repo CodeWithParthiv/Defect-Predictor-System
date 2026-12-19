@@ -84,7 +84,7 @@ def analyse(root: Path, python_files: set[str], timeout: float = 90) -> dict:
         for f in findings:
             if f["path"] in python_files:
                 result["by_file"].setdefault(f.pop("path"), []).append(f)
-    for path, items in result["by_file"].items():
+    for items in result["by_file"].values():
         items.sort(key=lambda f: ({"high": 0, "medium": 1, "low": 2}.get(f["severity"], 3), f["line"]))
         del items[MAX_FINDINGS_PER_FILE:]
     return result

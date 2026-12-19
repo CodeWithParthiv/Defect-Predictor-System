@@ -1,325 +1,294 @@
-# Software Defect Prediction System
+# Defect Predictor
 
-A web application that predicts which source files are most likely to contain defects.
-Submit code as a **single file, a ZIP archive, or a public Git URL**; the system extracts
-static code metrics (McCabe, Halstead, LOC, CK object-oriented metrics), scores every
-function and class with machine-learning models trained on public defect datasets, and
-produces a ranked, explained report (HTML, CSV, PDF).
+**Rank the files of a code base by how likely they are to contain defects, and see why.**
+
+Paste a GitHub URL (any branch, tag or commit) or upload a project. Defect Predictor scores every
+function and class with machine-learning models trained on public defect datasets, explains each
+score with SHAP, adds line-level findings from static analysers, and combines the risk with Git
+history to show the *hotspots*: risky code that also keeps changing.
 
 ![Report page](docs/screenshots/report.png)
 
+[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
+![Python 3.11](https://img.shields.io/badge/python-3.11-blue)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
+
 | | |
 |---|---|
-| **Stack** | Python 3.11 · Flask (Jinja, server-rendered) · scikit-learn · imbalanced-learn · SHAP · SQLite / SQLAlchemy · radon · lizard · GitPython · ReportLab · Bootstrap 5 · Chart.js · pytest · Selenium |
-| **Data** | NASA MDP (cleaned D'', function level) and PROMISE CK metrics (Jureczko & Madeyski, class level) |
-| **Models** | Random Forest, Logistic Regression and MLP × {SMOTE, class weights}; best (RF + SMOTE) ships as v1 |
-| **Roles** | Developer (submit, own reports) · QA Engineer (all reports, compare, export) · Admin (users, models, retraining, logs) |
+| **Stack** | Python 3.11 · Flask · scikit-learn · imbalanced-learn · SHAP · SQLAlchemy/SQLite · radon · lizard · ruff · bandit · Git · Bootstrap 5 · Chart.js · Gradio · pytest · Selenium · Docker · GitHub Actions |
+| **Input** | public (or, if enabled, private) GitHub / GitLab / Bitbucket repo at any ref, a ZIP, or a single file |
+| **Output** | ranked files and units, SHAP explanations, ruff/bandit findings, hotspots, CSV / PDF / JSON |
+| **Languages** | Python (all metrics); Java, C/C++, C#, JS/TS, Go, Kotlin, Swift, PHP, Scala, Rust (size and complexity metrics) |
+| **Tests** | 182 unit and integration tests, 70 Selenium browser tests, CI on every push |
 
 ---
 
-## Contents
-1. [Quick start](#quick-start)
-2. [Using the app](#using-the-app)
-3. [Command-line tools](#command-line-tools)
-4. [How it works](#how-it-works)
-5. [Model results](#model-results)
-6. [Configuration](#configuration)
-7. [Testing](#testing)
-8. [Project structure](#project-structure)
-9. [Security notes](#security-notes)
-10. [Limitations](#limitations)
-11. [Troubleshooting](#troubleshooting)
-12. [Docker (optional, untested)](#docker-optional-untested)
-13. [Data sources & citations](#data-sources--citations)
+## What it does
 
----
+1. **Fetches the code safely.** Shallow, blob-filtered fetch of the requested branch, tag or commit
+   (with 300 commits of history), or a validated ZIP upload. Code is parsed, never executed.
+2. **Measures it.** Per function: McCabe complexity, Halstead metrics, size. Per class: the CK
+   object-oriented metrics (WMC, CBO, RFC, LCOM, ...).
+3. **Scores it.** Two Random Forest models (function level, trained on NASA MDP; class level,
+   trained on PROMISE) give each unit a risk score; a file is as risky as its riskiest unit.
+4. **Explains it.** SHAP values show which metrics pushed each score up or down.
+5. **Checks it.** ruff (rules that catch likely bugs: undefined names, mutable defaults, ...) and
+   bandit (security) report concrete lines in Python files.
+6. **Finds hotspots.** Change frequency, number of authors and bug-fix commits per file from Git
+   history, combined with the risk score.
 
-## Quick start
+The analysis runs as a background job; the report page shows progress and updates itself.
 
-Requirements: **Python 3.11** (exactly 3.11: the trained models and pinned ML libraries are built for it),
-and Google Chrome for the Selenium tests. Git is optional.
-
-**Get the code:** either
-`git clone https://github.com/Debdeeptax/defect-predictor.git`, or download the ZIP
-([direct link](https://github.com/Debdeeptax/defect-predictor/archive/refs/heads/master.zip), or
-green **Code** button → **Download ZIP**) and unzip it. A beginner, step-by-step version of these
-instructions is in [`docs/Installation_Guide.pdf`](docs/Installation_Guide.pdf). It was written
-while this repository was private, so **skip its Step 5**: no GitHub account or invitation is needed now.
-For Selenium testing (setup, running the 70 browser tests, writing new ones, exam preparation), follow
-[`docs/Selenium_Testing_Guide.pdf`](docs/Selenium_Testing_Guide.pdf).
-
-**Windows (PowerShell)**
-```powershell
-cd defect-predictor          # the cloned folder (a downloaded ZIP unzips to defect-predictor-master)
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-copy .env.example .env                      # then set SECRET_KEY
-.\.venv\Scripts\python.exe scripts\reset_db.py   # tables + demo users + sample report
-.\.venv\Scripts\python.exe run.py               # http://127.0.0.1:5000
-```
-
-**macOS / Linux**
-```bash
-python3.11 -m venv .venv && . .venv/bin/activate
-pip install --upgrade pip
-pip install -r requirements.txt
-cp .env.example .env
-python scripts/reset_db.py
-python run.py
-```
-
-The trained models (`models/*_v1_*.joblib`) and the datasets (`data/raw/`) are included, so
-nothing needs to be trained or downloaded to run the app. `GET /health` returns
-`{"status": "ok", ...}` once the database and the function-level model are available.
-
-### Demo accounts (created by `scripts/reset_db.py` / `scripts/seed.py`)
-
-| Email | Password | Role |
-|---|---|---|
-| `dev@test.com` | `Test@1234` | Developer |
-| `qa@test.com` | `Test@1234` | QA Engineer |
-| `admin@test.com` | `Test@1234` | Admin |
-
-Report **#1 "Sample project (seed)"** belongs to `dev@test.com`. Upload
-`data/samples/sample_project.zip` to try an analysis yourself.
-
----
-
-## Using the app
-
-| Page | URL | Who | What |
-|---|---|---|---|
-| Login / Register | `/login`, `/register` | everyone | self-registration creates a **Developer**; admins grant other roles |
-| Dashboard | `/dashboard` | all roles | totals by risk, recent reports, active model versions |
-| Analyze code | `/upload` | Developer, Admin | source file, `.zip` (≤ 20 MB) or public HTTPS Git URL (GitHub / GitLab / Bitbucket) |
-| Reports | `/reports` | all (Developers see their own) | sortable list, filter by risk |
-| Report | `/reports/<id>` | owner, QA, Admin | summary cards, risk charts, ranked file table, per-unit drill-down, **CSV / units CSV / PDF** export |
-| Compare runs | `/reports/compare` | QA, Admin | per-file Δ probability and risk changes between two reports |
-| Users | `/admin/users` | Admin | change roles, activate / deactivate accounts |
-| Models | `/admin/models` | Admin | model versions per level, **activate** a version, **retrain** (built-in data or uploaded CSV, quick 3×1 or standard 5×5 CV) |
-| Logs | `/admin/logs` | Admin | audit trail (logins, uploads, exports, role changes, retraining) + application log tail |
-| Health | `/health` | public | JSON status for monitoring |
-
-**Reading a report.** Each function/class gets a defect probability; a file's probability is
-that of its riskiest unit (its *driver*). Risk labels: **Low < 0.4 ≤ Medium < 0.7 ≤ High**
-(configurable). "Top contributing metrics" are SHAP values: ▲ pushes the probability up,
-▼ pulls it down. Each file's driver is explained with exact Tree SHAP; other units use a fast
-approximation (labelled in the tooltip).
-
-![Dashboard](docs/screenshots/dashboard.png)
-
----
-
-## Command-line tools
-
-All scripts run from the project root with the virtual-env Python.
-
-| Command | Purpose |
+| Analyze a repository | Line-level findings and per-unit scores |
 |---|---|
-| `python run.py` | start the web app (`HOST`/`PORT` from `.env`) |
-| `python scripts/reset_db.py` | drop + recreate tables, seed demo users and the sample report (repeatable state for Selenium) |
-| `python scripts/seed.py [--reset] [--no-report]` | idempotent seeding |
-| `flask --app run init-db \| seed \| reset-db [--no-seed]` | same via the Flask CLI |
-| `python scripts/download_datasets.py [--force]` | re-download NASA MDP / PROMISE into `data/raw/` (sha256 manifest) |
-| `python scripts/train.py [--level function\|class\|all] [--folds 5 --repeats 5] [--quick] [--csv file.csv] [--no-activate]` | train + evaluate all candidates, save and activate the best, write `docs/results/` |
-| `python scripts/extract_metrics.py <dir> [--csv prefix]` | print / save the extracted metrics |
-| `python scripts/predict.py <dir\|file\|zip> [--git URL] [--csv f] [--units-csv f] [--pdf f] [--json f]` | full analysis without the web UI |
-| `python scripts/make_sample_zip.py` | rebuild `data/samples/sample_project.zip` |
+| ![Upload](docs/screenshots/upload.png) | ![Findings](docs/screenshots/findings.png) |
 
-Full training (`scripts/train.py`, 5×5 CV, both levels) takes ~17 min on a 4-core laptop.
+| Dark mode | Login |
+|---|---|
+| ![Dark report](docs/screenshots/report-dark.png) | ![Login](docs/screenshots/login.png) |
 
 ---
 
-## How it works
+## Engineering highlights
 
+- **Honest evaluation.** Models are compared with repeated stratified CV *and* leave-one-project-out
+  CV, because pooled CV overstates how well a model transfers to a new project
+  (function level: 0.734 pooled vs 0.695 cross-project ROC-AUC).
+- **Calibration only where it holds.** Raw Random Forest scores are not probabilities. An isotonic
+  map fitted on out-of-fold scores from project-grouped CV is applied *only* when it beats the raw
+  scores on held-out projects. It does at class level (ECE 0.085 → 0.026); it does not at function
+  level (0.086 → 0.122, because defect rates differ widely between NASA projects), so function
+  scores stay uncalibrated and the UI says so. See `scripts/calibrate.py`.
+- **Background jobs without new infrastructure.** A thread pool in the web process, a capacity
+  limit, a polled status endpoint, and clean failure of jobs interrupted by a restart.
+- **Untrusted input handling.** Zip-slip, symlink, zip-bomb and encrypted-archive checks; HTTPS-only
+  Git with a host allow-list; ref names validated against option and refspec injection; access
+  tokens passed to git through `GIT_CONFIG_*` environment variables, never on a command line, in a
+  URL, a log or the database.
+- **One pipeline, three front ends.** `app/services/pipeline.py` has no Flask dependency; the web
+  app, the CLI (`scripts/predict.py`) and the Gradio demo all call it.
+- **Testable UI.** Every interactive element has a stable `data-testid`; a test fails if one is
+  missing from `docs/selenium-locators.md`.
+
+```mermaid
+flowchart LR
+    U[Web UI / CLI / Gradio] --> S[analysis_service<br/>background jobs]
+    S --> R[CodeRepository<br/>clone or unpack, history]
+    R --> P[pipeline.run_pipeline]
+    P --> M[MetricExtractor<br/>radon · lizard · CK]
+    P --> E[PredictionEngine<br/>RF models · SHAP · calibration]
+    P --> A[static_analysis<br/>ruff · bandit]
+    P --> H[process metrics<br/>hotspots]
+    S --> D[(SQLite<br/>reports)]
 ```
-routes (Flask blueprints) ──► services ──► metrics / ml modules ──► DB (SQLite via SQLAlchemy)
-```
-
-1. **CodeRepository** (`app/services/code_repository.py`) unpacks the submission into an
-   isolated workspace: secure filenames, zip-slip / symlink / zip-bomb / encrypted-zip
-   rejection, HTTPS-only Git with a host allow-list, no credentials, hard clone timeout,
-   size caps. Code is only *parsed*, never executed. The workspace is deleted afterwards.
-2. **MetricExtractor** (`app/metrics/`) walks the tree:
-   * **Python (full)**: radon McCabe complexity + maintainability index; `tokenize`-based
-     line classes and **token-level Halstead** (the McCabe IQ / NASA convention; radon's
-     operator-only Halstead is on a different scale); CK metrics in **ckjm conventions**
-     (WMC, DIT, NOC, CBO, RFC, LCOM, LCOM3, Ce, NPM; class LOC/AMC from compiled bytecode
-     instruction counts, mirroring ckjm's bytecode-based LOC).
-   * **Java, C/C++, C#, JS/TS, Go, Kotlin, Swift, PHP, Scala, Rust (partial)**: lizard CC/LOC
-     + token Halstead; no OO metrics.
-3. **PredictionEngine** (`app/services/prediction_engine.py`) scores functions with the
-   function-level model and classes with the class-level model, aggregates per file (max),
-   labels risk, and explains with SHAP (`app/ml/explain.py`).
-4. **ReportService** renders CSV / PDF and compares runs; the **Report** row stores the
-   JSON payload plus a summary for fast listing.
-
-Required classes → code: `User` (`app/models/user.py`), `CodeRepository` (service +
-`Submission` row), `MetricExtractor`, `DataPreprocessor` (`app/ml/data_preprocessor.py`),
-`MLModel` (`app/ml/ml_model.py`), `PredictionEngine`, `Report` (`app/models/report.py` +
-`report_service.py`). Design decisions are recorded in [docs/PLAN.md](docs/PLAN.md).
-
-**Model versioning.** `models/registry.json` lists every version per level and the active
-one; it is shared by the CLI and the web app. Files: `models/<level>_v<N>_<algo>_<imbalance>_<timestamp>.joblib`
-(pipeline + metadata: features, CV metrics, significance tests, feature importance, SHAP
-background sample). Only the shipped v1 models are tracked by git.
 
 ---
 
 ## Model results
 
-Repeated stratified 5-fold × 5 CV on the cleaned, pooled datasets (mean ± std, threshold 0.5).
-Full tables, significance tests, per-project results and plots: [docs/results/RESULTS.md](docs/results/RESULTS.md).
+Cleaned, pooled datasets; repeated stratified 5-fold × 5 CV (mean ± std) and leave-one-project-out
+(LOPO). Full tables, significance tests and plots: [docs/results/RESULTS.md](docs/results/RESULTS.md).
 
-| Level | Rows | Selected | ROC-AUC | F1 | Recall | Cross-project AUC (LOPO) |
+| Level | Rows | Model | ROC-AUC (CV) | Recall @0.5 | ROC-AUC (LOPO) | Calibrated |
 |---|---|---|---|---|---|---|
-| Function (NASA MDP, 11 projects) | 15,184 | RF + SMOTE | **0.734 ± 0.009** | 0.408 | 0.376 | 0.695 |
-| Class (PROMISE CK, 37 releases) | 8,466 | RF + SMOTE | **0.741 ± 0.009** | 0.564 | 0.550 | 0.678 |
+| Function (NASA MDP, 11 projects) | 15,184 | RF + SMOTE | **0.734 ± 0.009** | 0.376 | 0.695 | no (did not help on unseen projects) |
+| Class (PROMISE CK, 37 releases) | 8,466 | RF + SMOTE | **0.741 ± 0.009** | 0.550 | 0.678 | yes (ECE 0.085 → 0.026) |
 
-* RF beats LR and MLP at both levels (Friedman p < 1e-16; Holm-corrected Wilcoxon, large
-  Cliff's δ). At class level RF+SMOTE vs RF+class-weights is not significant.
-* Data cleaning (documented in PLAN.md §2.1b): NASA PC2 skipped (no `LOC_BLANK`);
-  conflicting-label duplicates removed at both levels; PROMISE releases > 75 % defective
-  excluded (xalan-2.7, log4j-1.2, xerces-1.4.4, velocity-1.5).
-* Size metrics dominate importance at both levels (total / class LOC), then coupling (Ce, NPM)
-  and complexity, consistent with the defect-prediction literature.
+An ROC-AUC around 0.7 is typical for cross-project defect prediction. Use the ranking to decide
+where to look first, not as a verdict on a file.
+
+---
+
+## Quick start
+
+### Docker
+
+```bash
+docker build -t defect-predictor .
+docker run -p 5000:5000 -e SECRET_KEY=change-me -e SEED_DEMO_DATA=1 -e SHOW_DEMO_ACCOUNTS=1 defect-predictor
+# open http://127.0.0.1:5000 and log in as dev@test.com / Test@1234
+```
+
+### Local (Python 3.11 exactly: the shipped models are pickled with the pinned scikit-learn)
+
+```bash
+python3.11 -m venv .venv && . .venv/bin/activate      # Windows: py -3.11 -m venv .venv; .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env                                   # then set SECRET_KEY
+python scripts/reset_db.py                             # tables, demo users, sample report
+python run.py                                          # http://127.0.0.1:5000
+```
+
+Demo accounts (created by `reset_db.py` / `seed.py`; change or remove them on any shared server):
+
+| Email | Password | Role |
+|---|---|---|
+| `dev@test.com` | `Test@1234` | Developer: analyze code, see own reports |
+| `qa@test.com` | `Test@1234` | QA Engineer: see all reports, compare runs |
+| `admin@test.com` | `Test@1234` | Admin: users, models, retraining, logs |
+
+### Command line
+
+```bash
+python scripts/predict.py --git https://github.com/psf/requests --ref v2.31.0 --json out.json
+python scripts/predict.py path/to/project --pdf report.pdf --csv report.csv
+```
+
+---
+
+## Public demo (Hugging Face Space)
+
+`space/space_app.py` is a Gradio front end on the same pipeline: paste a public GitHub or GitLab
+URL and get the ranked files, hotspots, findings and CSV/JSON downloads. It has no accounts or
+database, and lower limits (600 source files, one analysis at a time).
+
+```bash
+python scripts/build_space.py          # writes dist/space
+cd dist/space
+git init && git lfs install && git lfs track "*.joblib"
+git add . && git commit -m "Deploy"
+git remote add origin https://huggingface.co/spaces/<user>/<space-name>
+git push -u origin main
+```
+
+Create the Space first on huggingface.co (SDK: Gradio, free CPU hardware). The models are larger
+than 10 MB, so the Space repository needs Git LFS.
+
+---
+
+## Using the web app
+
+| Page | URL | Who | What |
+|---|---|---|---|
+| Dashboard | `/dashboard` | all roles | totals by risk, recent reports, active models |
+| Analyze code | `/upload` | Developer, Admin | file, `.zip` (≤ 20 MB) or Git URL with optional branch/tag/commit |
+| Reports | `/reports` | all (Developers see their own) | sortable list, filter by risk |
+| Report | `/reports/<id>` | owner, QA, Admin | progress while running; KPIs, charts, hotspots, ranked files with filters, unit drill-down with findings, CSV / units CSV / PDF |
+| Compare runs | `/reports/compare` | QA, Admin | per-file score changes between two reports |
+| Users / Models / Logs | `/admin/*` | Admin | roles; activate or retrain models; audit trail |
+| Health | `/health` | public | JSON status |
+
+**Reading a report.** *Score* is the model output used for ranking and the risk bands
+(Low < 0.4 ≤ Medium < 0.7 ≤ High, configurable). *≈ % est.* is the calibrated probability, shown
+only where calibration held up. ▲ / ▼ chips are SHAP contributions. *Hotspot* =
+score × log(1 + commits) / log(1 + max commits).
 
 ---
 
 ## Configuration
 
-Copy `.env.example` to `.env`. All settings have safe defaults except `SECRET_KEY`.
+Copy `.env.example` to `.env`. Everything has a safe default except `SECRET_KEY`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SECRET_KEY` | dev placeholder | **set a random value** (sessions, CSRF) |
+| `SECRET_KEY` | placeholder | **set a random value** (sessions, CSRF) |
 | `HOST` / `PORT` | `127.0.0.1` / `5000` | bind address for `run.py` |
-| `DATABASE_URL` | `sqlite:///instance/sdp.db` | SQLAlchemy URL (relative SQLite paths are resolved from the project root) |
-| `UPLOAD_DIR`, `WORKSPACE_DIR`, `MODEL_DIR`, `LOG_DIR` | `instance/uploads`, `instance/workspaces`, `models`, `logs` | storage locations |
-| `LOG_LEVEL` | `INFO` | rotating log `logs/app.log` (1 MB × 5) |
-| `MAX_UPLOAD_MB` | `20` | max upload size |
-| `MAX_REPO_MB` | `100` | max extracted ZIP / cloned repo size |
-| `MAX_FILES_PER_ANALYSIS` | `2000` | larger repos are truncated with a warning |
-| `GIT_CLONE_TIMEOUT_SEC` | `60` | hard timeout for `git clone` |
+| `DATABASE_URL` | `sqlite:///instance/sdp.db` | SQLAlchemy URL |
+| `MAX_UPLOAD_MB` / `MAX_REPO_MB` / `MAX_FILES_PER_ANALYSIS` | `20` / `100` / `2000` | input limits |
+| `GIT_CLONE_TIMEOUT_SEC` | `60` | total time for fetching a repository |
+| `GIT_HISTORY_DEPTH` | `300` | commits of history for hotspots |
 | `ALLOWED_GIT_HOSTS` | `github.com,gitlab.com,bitbucket.org` | Git host allow-list |
-| `RISK_MEDIUM_THRESHOLD` / `RISK_HIGH_THRESHOLD` | `0.4` / `0.7` | risk label cut-offs |
-| `EXACT_SHAP_BUDGET_SEC` | `15` | seconds of exact SHAP per analysis (file drivers, riskiest first) |
+| `ALLOW_GIT_TOKENS` | `0` | accept access tokens for private repos (users hand them to your server) |
+| `ANALYSIS_WORKERS` / `MAX_ACTIVE_ANALYSES` | `2` / `10` | background job threads / queued + running limit |
+| `STATIC_ANALYSIS` / `STATIC_ANALYSIS_TIMEOUT_SEC` | `1` / `90` | ruff + bandit on Python files |
+| `RISK_MEDIUM_THRESHOLD` / `RISK_HIGH_THRESHOLD` | `0.4` / `0.7` | risk bands |
+| `EXACT_SHAP_BUDGET_SEC` | `15` | seconds of exact SHAP per analysis |
+| `SHOW_DEMO_ACCOUNTS` | `0` | show demo logins on the login page |
+
+Run one server process (jobs live in it): `gunicorn run:app --workers 1 --threads 8`.
 
 ---
 
 ## Testing
 
-```powershell
-.\.venv\Scripts\python.exe -m pytest                       # everything (~1.5 min)
-.\.venv\Scripts\python.exe -m pytest -m "not selenium"     # skip browser tests
-.\.venv\Scripts\python.exe -m pytest -m "not network"      # skip tests that clone from GitHub
-.\.venv\Scripts\python.exe -m pytest --cov=app --cov=config --cov-report=term-missing
+```bash
+python -m pytest tests/unit tests/integration     # 182 tests, about 1 minute
+python -m pytest tests/selenium                    # 70 browser tests, headless Chrome
+python -m pytest -m "not network"                  # skip tests that clone from GitHub
 ```
 
-| Suite | Folder | Covers |
-|---|---|---|
-| Unit | `tests/unit/` | features & Halstead formulas, preprocessing/cleaning, all model families, registry, statistics helpers, metric extraction (Python + lizard, CK conventions), explanations (tree / linear / importance), prediction engine invariants & determinism, ingestion security (zip-slip, bombs, symlinks, Git URL validation, hermetic `git clone` fakes), CSV/PDF/compare |
-| Integration | `tests/integration/` | auth, role-access matrix, uploads & error messages, report visibility, exports, compare, admin (roles, deactivation, retrain from CSV, activation), CLI, error pages, CSRF, missing models, failure handling; **test-id audit** of 19 rendered pages; **locator-doc sync** |
-| Selenium | `tests/selenium/` | POM skeleton + sample tests: login, upload → prediction, role access |
+| Suite | Covers |
+|---|---|
+| `tests/unit` | metrics and Halstead formulas, preprocessing, all model families, registry, calibration, prediction invariants, SHAP, ingestion security (zip-slip, bombs, symlinks, URL and ref validation, token handling), git fetch with a scripted fake, process metrics, static analysis, pipeline |
+| `tests/integration` | auth and role matrix, uploads, background jobs and capacity limit, report visibility, exports, compare, admin, CLI, error pages, CSRF; test-id audit of every page; locator-doc sync |
+| `tests/selenium` | Page Object Model tests: login, upload to report, drill-down, exports, role access, browser skills |
 
-Network tests skip automatically when GitHub is unreachable.
+Locators: [docs/selenium-locators.md](docs/selenium-locators.md). Selenium guide:
+[docs/Selenium_Testing_Guide.pdf](docs/Selenium_Testing_Guide.pdf).
 
-### Selenium tests
+---
 
-```powershell
-.\.venv\Scripts\python.exe -m pytest tests/selenium -v          # headless Chrome, isolated seeded app on a free port
-$env:SDP_HEADLESS="0"; .\.venv\Scripts\python.exe -m pytest tests/selenium   # watch the browser
-# against a running server (reset it first for repeatable data):
-.\.venv\Scripts\python.exe scripts/reset_db.py; $env:SDP_BASE_URL="http://127.0.0.1:5000"; .\.venv\Scripts\python.exe -m pytest tests/selenium
+## Retraining and calibration
+
+```bash
+python scripts/train.py                 # both levels, 5x5 CV, save + activate the best (~17 min)
+python scripts/calibrate.py             # refit calibration for the active models
 ```
 
-- Locators: [docs/selenium-locators.md](docs/selenium-locators.md) (`data-testid` + unique `id` on every interactive element; dynamic ids such as `risk-badge-<path-key>`).
-- Page Objects: `tests/selenium/pages/` (`BasePage`, `LoginPage`, `UploadPage`, `ReportPage`).
-- Sync markers instead of sleeps: `status-done` / `status-failed`, `loading-indicator`, charts set `data-rendered="true"`.
-- Chrome is driven via Selenium Manager (no manual chromedriver). Without Chrome the tests are skipped.
-- Failing Selenium tests save a screenshot + HTML to `tests/selenium/artifacts/`.
+`models/registry.json` lists every model version and the active one; `models/calibration.json`
+holds the isotonic maps with their held-out Brier score and ECE. Admins can also retrain from the
+web UI with the built-in data or an uploaded CSV.
 
 ---
 
 ## Project structure
 
 ```
-defect-predictor/
-├── run.py · config.py · requirements.txt · requirements-lock.txt · .env.example · Dockerfile
-├── app/
-│   ├── __init__.py          create_app(), logging, error handlers, CLI
-│   ├── models/              User, Submission, Report, AuditEvent, TrainingJob
-│   ├── routes/              auth, main, upload, reports, admin, health
-│   ├── services/            code_repository, analysis, prediction_engine, report, training, user, audit
-│   ├── metrics/             metric_extractor, python_metrics, oo_metrics, halstead, lizard_metrics, languages
-│   ├── ml/                  features, data_preprocessor, ml_model, registry, trainer, explain
-│   ├── templates/ · static/ (Bootstrap 5.3.3 + Chart.js 4.4.4 vendored)
-├── data/raw/                NASA MDP + PROMISE CSVs, manifest.json (sha256), SOURCES.md
-├── data/samples/            sample_project/ (+ .zip), edge_cases/
-├── models/                  v1 models + registry.json
-├── scripts/                 download_datasets, train, extract_metrics, predict, seed, reset_db, make_sample_zip
-├── docs/                    PLAN.md, results/, selenium-locators.md, sample_report/, screenshots/
-└── tests/                   unit/, integration/, selenium/ (conftest, pages/, tests/), helpers.py
+app/
+  services/   code_repository (fetch/unpack), pipeline, analysis_service (jobs),
+              prediction_engine, report_service, training_service, ...
+  metrics/    metric_extractor, python_metrics, oo_metrics, halstead, lizard_metrics,
+              process_metrics, static_analysis
+  ml/         features, data_preprocessor, ml_model, registry, trainer, explain, calibration
+  routes/ models/ templates/ static/
+space/        Gradio demo (Hugging Face Space)
+scripts/      predict, train, calibrate, build_space, seed, reset_db, download_datasets, ...
+models/       shipped v1 models, registry.json, calibration.json
+data/         NASA MDP + PROMISE (raw, with checksums), sample project
+docs/         results/, screenshots/, selenium-locators.md, PLAN.md (original design record)
+tests/        unit/, integration/, selenium/
 ```
 
 ---
 
-## Security notes
+## Security
 
-* Submitted code is never executed (parsed with `ast`/`tokenize`/lizard; Python is `compile()`d for bytecode counts, which does not run it).
-* Uploads: size limit, secure filenames, ZIP path-traversal / absolute-path / symlink / encrypted / zip-bomb checks.
-* Git: HTTPS only, host allow-list, no credentials in URLs, no prompts, `protocol.file.allow=never`, timeout, size cap; `.git` is removed after cloning.
-* Auth: hashed passwords (Werkzeug), CSRF on all forms, role checks on every route, open-redirect-safe `next`, admins cannot demote or deactivate themselves; inactive accounts cannot log in.
-* Admins cannot upload `.joblib` files (pickle executes code on load); they upload training CSVs instead.
-* The demo accounts have a published password; reset or remove them on any shared deployment.
-* `run.py` uses Flask's built-in server for local use. Use a WSGI server (e.g. gunicorn, waitress) for anything else.
+Submitted code is parsed and never executed. See [SECURITY.md](SECURITY.md) for the input
+handling details and how to report a vulnerability. The demo accounts have published passwords;
+remove them on any shared deployment.
 
 ---
 
 ## Limitations
 
-* **Domain shift.** Models are trained on NASA (C/Java functions) and PROMISE (Java classes) and applied to arbitrary code, Python included. Treat scores as a *relative ranking* within a submission, not calibrated probabilities. Typical sign: "0 blank lines" lowers risk for compact Python functions.
-* Non-Python files have partial metrics (no OO metrics; Halstead approximated from tokens).
-* CK metrics for Python are approximations of ckjm's Java definitions (e.g. DIT treats unknown external bases as depth 1; Ce counts imported / capitalised names).
-* NASA `ESSENTIAL_COMPLEXITY` / `DESIGN_COMPLEXITY` and several CK extensions (`ca`, `dam`, `moa`, `mfa`, `cam`, `ic`, `cbm`) are not used because they cannot be extracted reliably.
-* At threshold 0.5 recall is modest (0.38 function level); the Medium band (≥ 0.4) is the practical triage threshold.
-* Repeated-CV folds overlap, so significance p-values are optimistic; effect sizes are reported alongside.
-* Analysis is synchronous (fine for typical repos; very large repositories may approach request timeouts).
+- **Domain shift.** The models learned from NASA (C/Java functions) and PROMISE (Java classes)
+  projects and are applied to any code, Python included. Treat scores as a ranking within one
+  project.
+- Non-Python files get size and complexity metrics only (no OO metrics, approximate Halstead), and
+  no static-analysis findings.
+- Hotspots cover the fetched history window (`GIT_HISTORY_DEPTH` commits), and "fix commits" are
+  detected from commit messages.
+- Jobs run inside the web process: a restart fails running analyses (they can be resubmitted).
+- A retrain on modern Python/JavaScript defect data (e.g. BugsInPy, SZZ-labelled GitHub history) is
+  the obvious next step.
 
 ---
 
-## Troubleshooting
+## Contributing
 
-| Symptom | Fix |
-|---|---|
-| `pip install` fails with a read timeout or is very slow | slow connection to PyPI: `python -m pip install --timeout 120 --retries 10 -r requirements.txt` (re-running reuses already downloaded wheels) |
-| `ModelNotAvailableError` / `/health` says `degraded` | ensure `models/registry.json` and the `.joblib` files exist, or run `python scripts/train.py` |
-| Model fails to load after upgrading packages | the artifacts are pickled with scikit-learn 1.7.2; keep the pinned versions or retrain |
-| Port 5000 in use | set `PORT=5001` in `.env` |
-| Selenium tests are skipped | install Google Chrome; Selenium Manager fetches the matching driver (needs internet once) |
-| Want a clean slate | `python scripts/reset_db.py` |
+See [CONTRIBUTING.md](CONTRIBUTING.md). Issues and pull requests are welcome.
 
----
+## Data sources and citations
 
-## Docker (optional, untested)
+- M. Shepperd, Q. Song, Z. Sun, C. Mair. *Data Quality: Some Comments on the NASA Software Defect Datasets.* IEEE TSE 39(9), 2013.
+- M. Jureczko, L. Madeyski. *Towards identifying software project clusters with regard to defect prediction.* PROMISE 2010.
+- S. Chidamber, C. Kemerer. *A Metrics Suite for Object Oriented Design.* IEEE TSE 20(6), 1994.
+- T. McCabe. *A Complexity Measure.* IEEE TSE 2(4), 1976. M. Halstead. *Elements of Software Science.* 1977.
+- S. Lundberg, S.-I. Lee. *A Unified Approach to Interpreting Model Predictions.* NeurIPS 2017.
+- A. Tornhill. *Your Code as a Crime Scene.* Pragmatic Bookshelf, 2015 (hotspots).
 
-A `Dockerfile` is provided (Python 3.11 slim + git + gunicorn). It was written without a
-Docker installation available, so **it has not been built or tested**.
+Dataset checksums: `data/raw/manifest.json`; details: `data/raw/SOURCES.md`.
 
-```bash
-docker build -t sdp .
-docker run -p 5000:5000 -e SECRET_KEY=change-me -e SEED_DEMO_DATA=1 sdp
-```
+## License
 
----
-
-## Data sources & citations
-
-* M. Shepperd, Q. Song, Z. Sun, C. Mair. *Data Quality: Some Comments on the NASA Software Defect Datasets.* IEEE TSE 39(9), 2013 (cleaned D'' version; mirror: github.com/klainfo/NASADefectDataset).
-* M. Jureczko, L. Madeyski. *Towards identifying software project clusters with regard to defect prediction.* PROMISE 2010 (mirror: github.com/feiwww/PROMISE-backup).
-* S. Chidamber, C. Kemerer. *A Metrics Suite for Object Oriented Design.* IEEE TSE 20(6), 1994.
-* T. McCabe. *A Complexity Measure.* IEEE TSE 2(4), 1976. · M. Halstead. *Elements of Software Science.* 1977.
-* S. Lundberg, S.-I. Lee. *A Unified Approach to Interpreting Model Predictions.* NeurIPS 2017 (SHAP).
-
-Exact file checksums: `data/raw/manifest.json`; details: `data/raw/SOURCES.md`.
+[MIT](LICENSE).

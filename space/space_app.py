@@ -91,7 +91,7 @@ def _hotspots_md(payload: dict) -> str:
     return "\n".join(lines)
 
 
-def analyse(url: str, ref: str, progress=gr.Progress()):
+def analyse(url: str, ref: str, progress=gr.Progress()):  # noqa: B008 (Gradio injects progress this way)
     url = (url or "").strip()
     if not url:
         raise gr.Error("Paste a public GitHub or GitLab repository URL.")
