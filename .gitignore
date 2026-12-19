@@ -18,6 +18,7 @@ models/*_v[1-9][0-9]*_*.joblib
 instance/training_results/
 tests/selenium/artifacts/
 .coverage.*
-reports/
+/reports/
 logs/
 dist/
+.ruff_cache/

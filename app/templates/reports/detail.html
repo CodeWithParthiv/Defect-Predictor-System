@@ -1,0 +1,279 @@
+{% extends "base.html" %}
+{% from "macros.html" import risk_badge, prob_bar, status_marker, icon %}
+{% block title %}Report #{{ report.id }}{% endblock %}
+{% block page_id %}report-detail{% endblock %}
+{% block content %}
+{% set meta = report.submission.meta %}
+<header class="page-header report-header">
+  <div class="min-w-0">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="{{ url_for('reports.list_reports') }}" id="breadcrumb-reports-link" data-testid="breadcrumb-reports-link">Reports</a><span aria-hidden="true">/</span>
+      <span aria-current="page">#<span id="report-id" data-testid="report-id">{{ report.id }}</span></span>
+    </nav>
+    <div class="title-row">
+      <h1 id="report-title" data-testid="report-title">{{ report.title }}</h1>
+      {{ status_marker(report.status) }}
+    </div>
+    <div class="meta-row" id="report-meta" data-testid="report-meta">
+      <span class="meta-chip">{{ icon('branch' if report.submission.source_type == 'git' else 'upload') }}{{ report.submission.source_type }}</span>
+      {% if report.submission.source_type == 'git' %}
+        <a class="meta-chip meta-link file-path" href="{{ report.submission.source_name }}" rel="noopener noreferrer" target="_blank">{{ report.submission.source_name | replace('https://', '') }}</a>
+      {% else %}<span class="meta-chip file-path">{{ report.submission.source_name }}</span>{% endif %}
+      {% if meta.get('ref') %}<span class="meta-chip font-monospace">{{ meta.ref }}</span>{% endif %}
+      {% if meta.get('commit') %}<span class="meta-chip font-monospace" title="{{ meta.commit }}">{{ meta.commit[:10] }}</span>{% endif %}
+      <span class="meta-text">{{ report.user.email }} · {{ report.created_at | dt }}</span>
+    </div>
+  </div>
+  {% if report.is_done %}
+  <div class="header-actions" role="group" aria-label="Export">
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('reports.export_csv', report_id=report.id) }}" id="export-csv-btn" data-testid="export-csv-btn">{{ icon('download') }}CSV</a>
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('reports.export_csv', report_id=report.id, level='unit') }}" id="export-units-csv-btn" data-testid="export-units-csv-btn">{{ icon('download') }}Units CSV</a>
+    <a class="btn btn-primary btn-sm" href="{{ url_for('reports.export_pdf', report_id=report.id) }}" id="export-pdf-btn" data-testid="export-pdf-btn">{{ icon('download') }}PDF report</a>
+  </div>
+  {% endif %}
+</header>
+
+{% if report.status in ('queued', 'running') %}
+<div class="card mb-3" id="report-progress" data-testid="report-progress"
+     data-status-url="{{ url_for('reports.status', report_id=report.id) }}">
+  <div class="card-body d-flex align-items-center gap-3 p-4">
+    <div class="spinner-border text-primary" role="status" aria-hidden="true"></div>
+    <div>
+      <div class="fw-semibold">Analysis in progress</div>
+      <div class="small text-secondary" id="report-stage" data-testid="report-stage" aria-live="polite">Waiting for a free worker</div>
+      <div class="small text-secondary mt-1">This page updates itself. Large repositories can take a few minutes.</div>
+    </div>
+  </div>
+</div>
+{% elif report.status == 'failed' %}
+<div class="alert alert-danger d-flex gap-2" id="report-error" data-testid="report-error">{{ icon('alert') }}<span>{{ report.error }}</span></div>
+{% elif report.is_done %}
+{% set s = payload.summary %}
+{% set fnd = s.get('findings') %}
+{% set has_history = payload.get('history') %}
+<div class="kpi-grid mb-3">
+  {% for key, label, value, cls, accent, ic in [
+      ('files', 'Files', s.files, '', '', 'file'),
+      ('high', 'High risk', s.risk_counts.High, 'text-danger', 'accent-high', 'alert'),
+      ('medium', 'Medium risk', s.risk_counts.Medium, 'text-warning', 'accent-medium', 'activity'),
+      ('low', 'Low risk', s.risk_counts.Low, 'text-success', 'accent-low', 'check'),
+      ('findings', 'Findings', fnd.total if fnd else '–', '', '', 'shield'),
+      ('units', 'Units scored', s.units, '', '', 'cpu')] %}
+  <div class="card stat-card {{ accent }}"><div class="card-body">
+    <div class="stat-top"><span class="stat-label">{{ label }}</span><span class="stat-icon {{ cls }}">{{ icon(ic) }}</span></div>
+    <div class="stat-value {{ cls }}" id="summary-{{ key }}" data-testid="summary-{{ key }}">{{ value | thousands }}</div>
+  </div></div>
+  {% endfor %}
+</div>
+<span class="visually-hidden" id="summary-max-prob" data-testid="summary-max-prob">{{ '%.3f' | format(s.max_probability) }}</span>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-4">
+    <div class="card h-100"><div class="card-body">
+      <h2 class="card-title-sm">Risk distribution</h2>
+      <div class="chart-box"><canvas id="risk-chart" data-testid="risk-chart" role="img"
+           aria-label="High {{ s.risk_counts.High }}, Medium {{ s.risk_counts.Medium }}, Low {{ s.risk_counts.Low }} files"></canvas></div>
+    </div></div>
+  </div>
+  <div class="col-lg-8">
+    <div class="card h-100"><div class="card-body">
+      <h2 class="card-title-sm">Riskiest files</h2>
+      <div class="chart-box"><canvas id="top-files-chart" data-testid="top-files-chart" role="img"
+           aria-label="Defect risk score of the riskiest files"></canvas></div>
+    </div></div>
+  </div>
+</div>
+
+{% if has_history %}
+{% set by_path = {} %}{% for f in payload.files %}{% set _ = by_path.update({f.path: f}) %}{% endfor %}
+<div class="card mb-3" id="hotspots-card" data-testid="hotspots-card">
+  <div class="card-header card-header-split">
+    <div>
+      <div class="card-heading">{{ icon('flame') }}Hotspots</div>
+      <div class="card-sub">Risk score × change frequency over the last {{ payload.history.commits_analysed | thousands }} commits
+        ({{ payload.history.oldest[:10] }} to {{ payload.history.newest[:10] }})</div>
+    </div>
+  </div>
+  {% set hot = s.get('hotspots', [])[:6] %}
+  {% if hot %}
+  <div class="table-responsive">
+  <table class="table table-hotspots align-middle">
+    <thead><tr><th>File</th><th class="text-end">Commits</th><th class="text-end">Authors</th><th class="text-end">Fix commits</th><th>Risk</th><th class="col-bar">Hotspot</th></tr></thead>
+    <tbody>
+    {% for path in hot %}
+    {% set f = by_path[path] %}
+    <tr id="hotspot-{{ path | testid }}" data-testid="hotspot-row">
+      <td class="col-path"><span class="file-path">{{ path }}</span></td>
+      <td class="text-end" data-label="Commits">{{ f.process.commits | thousands }}</td>
+      <td class="text-end" data-label="Authors">{{ f.process.authors }}</td>
+      <td class="text-end" data-label="Fixes">{{ f.process.fix_commits }}</td>
+      <td class="col-risk">{{ risk_badge(f.risk, path | testid, 'hotspot-risk') }}</td>
+      <td class="col-bar">{{ prob_bar(f.hotspot, f.risk) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="card-body text-secondary small">No analysed file changed in this window.</div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% for w in payload.warnings %}
+<div class="alert alert-warning py-2 small d-flex gap-2" id="report-warning-{{ loop.index }}" data-testid="report-warning">{{ icon('info') }}<span>{{ w }}</span></div>
+{% endfor %}
+{% if fnd %}
+{% for tool, state in fnd.tools.items() if state != 'ok' %}
+<div class="alert alert-warning py-2 small" data-testid="report-warning">{{ tool }} {{ state }}; its findings are missing.</div>
+{% endfor %}
+{% endif %}
+
+<div class="card mb-3">
+  <div class="card-header card-header-split">
+    <div>
+      <div class="card-heading">{{ icon('file') }}Files ranked by defect risk</div>
+      <div class="card-sub"><span id="report-filter-count" data-testid="report-filter-count">{{ s.files }}</span> of {{ s.files }} shown · click a column to sort</div>
+    </div>
+    <div class="toolbar">
+      <label class="visually-hidden" for="report-filter-input">Filter files by path</label>
+      <input type="search" class="form-control form-control-sm" id="report-filter-input" data-testid="report-filter-input" placeholder="Filter by path…">
+      <div class="d-flex gap-1" role="group" aria-label="Filter by risk">
+        {% for value, label in [('all', 'All'), ('High', 'High'), ('Medium', 'Medium'), ('Low', 'Low')] %}
+        <input type="radio" class="btn-check" name="risk-filter" value="{{ value }}" id="risk-filter-{{ value | lower }}" data-testid="risk-filter-{{ value | lower }}" {% if loop.first %}checked{% endif %}>
+        <label class="btn btn-outline-secondary chip-toggle" for="risk-filter-{{ value | lower }}">{{ label }}</label>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  <div class="table-responsive">
+  <table class="table table-report" id="report-table" data-testid="report-table" data-sortable data-sorted-by="probability:descending">
+    <thead>
+      <tr>
+        <th class="sortable" data-key="rank" data-type="number"><button type="button" id="sort-rank" data-testid="sort-rank">#<span class="sort-icon"></span></button></th>
+        <th class="sortable col-file" data-key="file"><button type="button" id="sort-file" data-testid="sort-file">File<span class="sort-icon"></span></button></th>
+        <th class="sortable" data-key="language"><button type="button" id="sort-language" data-testid="sort-language">Lang<span class="sort-icon"></span></button></th>
+        <th class="sortable" data-key="risk" data-type="number"><button type="button" id="sort-risk" data-testid="sort-risk">Risk<span class="sort-icon"></span></button></th>
+        <th class="sortable" data-key="probability" data-type="number" aria-sort="descending"><button type="button" id="sort-probability" data-testid="sort-probability">Score<span class="sort-icon"></span></button></th>
+        {% if has_history %}<th class="sortable" data-key="hotspot" data-type="number"><button type="button" id="sort-hotspot" data-testid="sort-hotspot">Hotspot<span class="sort-icon"></span></button></th>{% endif %}
+        {% if fnd %}<th class="sortable" data-key="findings" data-type="number"><button type="button" id="sort-findings" data-testid="sort-findings">Findings<span class="sort-icon"></span></button></th>{% endif %}
+        <th class="sortable" data-key="loc" data-type="number"><button type="button" id="sort-loc" data-testid="sort-loc">LOC<span class="sort-icon"></span></button></th>
+        <th class="sortable" data-key="max-cc" data-type="number"><button type="button" id="sort-max-cc" data-testid="sort-max-cc">Max CC<span class="sort-icon"></span></button></th>
+        <th>Top contributing metrics</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% set ncols = 8 + (1 if has_history else 0) + (1 if fnd else 0) %}
+    {% for f in payload.files %}
+      {% set key = f.path | testid %}
+      {% set findings = f.get('findings') or [] %}
+      {% set n_high = findings | selectattr('severity', 'equalto', 'high') | list | length %}
+      <tr id="report-row-{{ key }}" data-testid="report-row-{{ key }}" data-row data-index="{{ loop.index0 }}" data-path="{{ f.path }}" data-risk="{{ f.risk }}">
+        <td data-sort-value="{{ f.rank }}" class="text-secondary">{{ f.rank }}</td>
+        <td data-sort-value="{{ f.path | lower }}"><span class="file-path" data-testid="file-path-{{ key }}">{{ f.path }}</span>
+          {% if f.driver %}<div class="driver-line">driver: <span class="font-monospace">{{ f.driver.unit | truncate(48) }}</span> · line {{ f.driver.start_line }}</div>{% endif %}</td>
+        <td data-sort-value="{{ f.language }}"><span class="lang-tag">{{ f.language }}</span>{% if f.partial %}<span class="text-secondary" title="Partial metrics">*</span>{% endif %}</td>
+        <td data-sort-value="{{ {'High': 3, 'Medium': 2, 'Low': 1}[f.risk] }}">{{ risk_badge(f.risk, key) }}</td>
+        <td data-sort-value="{{ f.probability }}" id="prob-{{ key }}" data-testid="prob-{{ key }}">{{ prob_bar(f.probability, f.risk, f.get('calibrated')) }}</td>
+        {% if has_history %}<td data-sort-value="{{ f.hotspot or 0 }}" class="small" title="{{ f.process.commits }} commits, {{ f.process.fix_commits }} fix commits">
+          <span class="font-monospace">{{ '%.2f' | format(f.hotspot or 0) }}</span><div class="driver-line">{{ f.process.commits }} commits</div></td>{% endif %}
+        {% if fnd %}<td data-sort-value="{{ findings | length + 100 * n_high }}">
+          {% if findings %}<span class="count-pill {{ 'has-high' if n_high else 'has-any' }}" data-testid="findings-count-{{ key }}">{{ icon('alert') }}{{ findings | length }}</span>
+          {% elif f.language == 'python' %}<span class="count-pill">{{ icon('check') }}0</span>{% else %}<span class="text-secondary small">n/a</span>{% endif %}</td>{% endif %}
+        <td data-sort-value="{{ f.metrics.loc }}">{{ f.metrics.loc | int | thousands }}</td>
+        <td data-sort-value="{{ f.metrics.max_cc }}">{{ f.metrics.max_cc | int }}</td>
+        <td>
+          {% for m in f.top_metrics[:3] %}
+          <span class="metric-chip {{ 'up' if m.contribution > 0 else 'down' }}" title="SHAP contribution {{ '%+.3f' | format(m.contribution) }} ({{ f.explanation_method }})">
+            {{ m.label }} = {{ m.value | num }} <span aria-label="{{ 'raises' if m.contribution > 0 else 'lowers' }} risk">{{ '▲' if m.contribution > 0 else '▼' }}</span></span>
+          {% endfor %}
+        </td>
+      </tr>
+      <tr class="unit-detail-row" data-detail-for="report-row-{{ key }}" id="units-row-{{ key }}" data-testid="units-row-{{ key }}">
+        <td></td>
+        <td colspan="{{ ncols - 1 }}">
+          <details class="units" id="units-{{ key }}" data-testid="units-{{ key }}">
+            <summary id="units-toggle-{{ key }}" data-testid="units-toggle-{{ key }}">{{ f.units | length }} unit(s){% if findings %} · {{ findings | length }} finding(s){% endif %}</summary>
+            <div class="units-panel">
+            {% if findings %}
+            <h3 class="card-title-sm mb-1">Findings</h3>
+            <ul class="finding-list" data-testid="findings-{{ key }}">
+              {% for x in findings %}
+              <li>
+                <span class="sev sev-{{ x.severity }}">{{ x.severity }}</span>
+                <span>{% if x.url %}<a class="finding-code" href="{{ x.url }}" target="_blank" rel="noopener noreferrer">{{ x.code }}</a>{% else %}<span class="finding-code">{{ x.code }}</span>{% endif %}
+                  <span class="text-secondary">L{{ x.line }}</span></span>
+                <span>{{ x.message }} <span class="text-secondary">({{ x.tool }})</span></span>
+              </li>
+              {% endfor %}
+            </ul>
+            <h3 class="card-title-sm mt-3 mb-1">Units</h3>
+            {% endif %}
+            <table class="table table-sm small mb-1" data-testid="units-table-{{ key }}">
+              <thead><tr><th>Unit</th><th>Level</th><th>Line</th><th>Risk</th><th>Score</th><th>Top metrics</th></tr></thead>
+              <tbody>
+              {% for u in f.units %}
+                <tr id="unit-row-{{ key }}-{{ loop.index }}" data-testid="unit-row-{{ key }}-{{ loop.index }}">
+                  <td class="unit-name">{{ u.unit }}</td><td>{{ u.level }}</td><td>{{ u.start_line }}</td>
+                  <td>{{ risk_badge(u.risk, key ~ '-' ~ loop.index, 'unit-risk-badge') }}</td>
+                  <td class="font-monospace">{{ '%.3f' | format(u.probability) }}{% if u.get('calibrated') is not none %} <span class="score-cal">≈{{ (u.calibrated * 100) | round | int }}%</span>{% endif %}</td>
+                  <td title="{{ u.explanation_method }}">{% for m in u.top_metrics %}<span class="metric-chip {{ 'up' if m.contribution > 0 else 'down' }}">{{ m.label }} = {{ m.value | num }} {{ '▲' if m.contribution > 0 else '▼' }}</span>{% endfor %}</td>
+                </tr>
+              {% endfor %}
+              </tbody>
+            </table>
+            </div>
+          </details>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="card-footer bg-white small text-secondary">
+    <strong>Score</strong>: model output used for ranking and risk bands (Medium ≥ {{ payload.thresholds.medium }}, High ≥ {{ payload.thresholds.high }}).
+    {% if payload.models.get('class') and payload.models['class'].get('calibration') %}<strong>≈ % est.</strong>: calibrated probability, shown where calibration held up on unseen projects.{% endif %}
+    ▲ raises / ▼ lowers risk (SHAP); {{ s.exact_explanations }} driver units use exact SHAP. * partial metrics (non-Python).
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card h-100" id="models-used-card" data-testid="models-used-card"><div class="card-body small">
+      <h2 class="card-title-sm">Models used</h2>
+      {% for level, m in payload.models.items() %}
+      <div class="mb-1"><span class="text-capitalize fw-semibold">{{ level }}</span>:
+        {% if m %}v{{ m.version }} {{ m.display_name }} (CV AUC {{ '%.3f' | format(m.cv_auc) }}{% if m.get('calibration') %}, calibrated{% endif %}){% else %}<span class="text-danger">not available</span>{% endif %}</div>
+      {% endfor %}
+      <div class="mt-2 text-secondary">Trained on NASA MDP (C/Java functions) and PROMISE (Java classes): read scores on other code as a ranking within this project.</div>
+      {% if fnd %}<div class="mt-2 text-secondary">Static analysis: ruff (rules F, E9, B, PLE) and bandit (medium confidence and up).</div>{% endif %}
+    </div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100" id="skipped-card" data-testid="skipped-card"><div class="card-body small">
+      <h2 class="card-title-sm">Skipped files (<span id="skipped-count" data-testid="skipped-count">{{ s.skipped_count }}</span>)</h2>
+      {% if payload.skipped %}
+      <ul class="mb-0" id="skipped-list" data-testid="skipped-list">
+        {% for x in payload.skipped[:50] %}<li><span class="file-path">{{ x.path }}</span> — {{ x.reason }}</li>{% endfor %}
+      </ul>
+      {% else %}<div class="text-secondary">None.</div>{% endif %}
+    </div></div>
+  </div>
+</div>
+<script type="application/json" id="report-data">{{ {
+  'risk_counts': s.risk_counts,
+  'top': payload.files[:15] | map(attribute='path') | list,
+  'top_probs': payload.files[:15] | map(attribute='probability') | list,
+  'top_risks': payload.files[:15] | map(attribute='risk') | list,
+  'thresholds': payload.thresholds} | tojson }}</script>
+{% else %}
+<div class="alert alert-secondary" id="report-pending" data-testid="report-pending">This analysis is still running.</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if report.is_done %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/report.js') }}"></script>
+{% endif %}
+{% endblock %}
