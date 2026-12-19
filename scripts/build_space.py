@@ -58,7 +58,9 @@ def main() -> int:
 
     reqs = [line for line in (ROOT / "requirements.txt").read_text().splitlines()
             if line.strip() and not line.startswith("#") and line.split("==")[0] not in DEV_ONLY]
-    (DEST / "requirements.txt").write_text("\n".join(reqs + [f"gradio=={GRADIO_VERSION}"]) + "\n")
+    # gradio 5.9 needs huggingface_hub 0.x (1.x dropped APIs and the requests dependency it uses)
+    pins = [f"gradio=={GRADIO_VERSION}", "huggingface_hub==0.27.0"]
+    (DEST / "requirements.txt").write_text("\n".join(reqs + pins) + "\n")
     (DEST / "README.md").write_text(README, encoding="utf-8")
     (DEST / ".gitattributes").write_text("*.joblib filter=lfs diff=lfs merge=lfs -text\n")
     size = sum(p.stat().st_size for p in DEST.rglob("*") if p.is_file())
