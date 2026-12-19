@@ -83,4 +83,50 @@
     };
     setTimeout(poll, 1000);
   }
+  // Light / dark theme toggle (the choice is a per-browser convenience).
+  document.querySelectorAll("[data-theme-toggle]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var root = document.documentElement;
+      var next = root.getAttribute("data-bs-theme") === "dark" ? "light" : "dark";
+      root.setAttribute("data-bs-theme", next);
+      try { localStorage.setItem("sdp-theme", next); } catch (e) {}
+      document.dispatchEvent(new CustomEvent("sdp:theme", { detail: next }));
+    });
+  });
+
+  // Example repository chips on the upload page fill the URL field.
+  document.querySelectorAll("[data-example-url]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var input = document.getElementById("git-url-input");
+      if (!input) return;
+      input.value = btn.getAttribute("data-example-url");
+      var ref = document.getElementById("git-ref-input");
+      if (ref) ref.value = btn.getAttribute("data-example-ref") || "";
+      input.focus();
+    });
+  });
+
+  // Report table: filter rows by path text and risk level.
+  var table = document.getElementById("report-table");
+  var filterInput = document.getElementById("report-filter-input");
+  if (table && filterInput) {
+    var riskRadios = document.querySelectorAll("input[name=risk-filter]");
+    var counter = document.getElementById("report-filter-count");
+    var applyFilter = function () {
+      var q = filterInput.value.trim().toLowerCase();
+      var risk = (document.querySelector("input[name=risk-filter]:checked") || {}).value || "all";
+      var shown = 0;
+      table.querySelectorAll("tbody > tr[data-row]").forEach(function (row) {
+        var ok = (!q || row.getAttribute("data-path").toLowerCase().indexOf(q) !== -1) &&
+                 (risk === "all" || row.getAttribute("data-risk") === risk);
+        row.classList.toggle("is-filtered", !ok);
+        var detail = table.querySelector('tr[data-detail-for="' + row.id + '"]');
+        if (detail) detail.classList.toggle("is-filtered", !ok);
+        if (ok) shown++;
+      });
+      if (counter) counter.textContent = shown;
+    };
+    filterInput.addEventListener("input", applyFilter);
+    riskRadios.forEach(function (r) { r.addEventListener("change", applyFilter); });
+  }
 })();

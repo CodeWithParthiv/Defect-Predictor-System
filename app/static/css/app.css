@@ -287,3 +287,13 @@ details.units[open] > summary::before { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation-duration: .01ms !important; }
 }
+
+/* theme toggle shows the theme it switches to */
+[data-bs-theme="light"] .theme-icon-dark, [data-bs-theme="dark"] .theme-icon-light { display: none; }
+.min-w-0 { min-width: 0; }
+
+/* fixes after visual review */
+.sidebar .btn-sidebar { background: transparent; }
+.segmented .btn-check:checked + .btn { background: var(--sdp-primary-soft); color: var(--sdp-primary); box-shadow: inset 0 0 0 1px var(--sdp-primary); }
+.units-panel td:last-child { white-space: normal; min-width: 20rem; }
+code { color: var(--sdp-text); background: var(--sdp-surface-2); padding: .05rem .3rem; border-radius: .25rem; font-size: .85em; }

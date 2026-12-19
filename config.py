@@ -75,6 +75,9 @@ class Config:
     # Exact SHAP is ~0.5 s/unit on the shipped forests; budget it per analysis.
     EXACT_SHAP_BUDGET_SEC = float(os.getenv("EXACT_SHAP_BUDGET_SEC", "15"))
 
+    # Show the seeded demo logins on the login page (public demo installs only).
+    SHOW_DEMO_ACCOUNTS = _flag("SHOW_DEMO_ACCOUNTS", False)
+
     WTF_CSRF_ENABLED = True
     TESTING = False
 

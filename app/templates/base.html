@@ -1,91 +1,156 @@
+{% from "macros.html" import icon %}
 <!doctype html>
-<html lang="en">
+<html lang="en" data-bs-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    /* Theme before first paint: saved choice, else the OS preference. */
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("sdp-theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.setAttribute("data-bs-theme", t);
+    })();
+  </script>
   {% block head_extra %}{% endblock %}
-  <title>{% block title %}Defect Prediction{% endblock %} · SDP</title>
+  <title>{% block title %}Defect Prediction{% endblock %} · Defect Predictor</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
 </head>
 <body data-testid="page-{% block page_id %}generic{% endblock %}" id="page-{{ self.page_id() }}">
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark" id="main-nav" data-testid="main-nav">
-  <div class="container-fluid">
-    <a class="navbar-brand fw-semibold" href="{{ url_for('main.index') }}" id="nav-brand" data-testid="nav-brand">
-      SDP <span class="text-secondary fw-normal d-none d-sm-inline">Defect Prediction</span>
-    </a>
-    {% if current_user.is_authenticated %}
-    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav-collapse"
-            aria-controls="nav-collapse" aria-expanded="false" aria-label="Toggle navigation"
-            id="nav-toggle-btn" data-testid="nav-toggle-btn">
-      <span class="navbar-toggler-icon"></span>
-    </button>
-    <div class="collapse navbar-collapse" id="nav-collapse">
-      <ul class="navbar-nav me-auto">
-        <li class="nav-item"><a class="nav-link {% if request.endpoint == 'main.dashboard' %}active{% endif %}"
-            href="{{ url_for('main.dashboard') }}" id="nav-dashboard" data-testid="nav-dashboard">Dashboard</a></li>
-        {% if current_user.can_submit %}
-        <li class="nav-item"><a class="nav-link {% if request.endpoint == 'upload.upload' %}active{% endif %}"
-            href="{{ url_for('upload.upload') }}" id="nav-upload" data-testid="nav-upload">Analyze code</a></li>
-        {% endif %}
-        <li class="nav-item"><a class="nav-link {% if request.endpoint in ('reports.list_reports', 'reports.detail') %}active{% endif %}"
-            href="{{ url_for('reports.list_reports') }}" id="nav-reports" data-testid="nav-reports">
-            {{ 'All reports' if current_user.can_view_all_reports else 'My reports' }}</a></li>
-        {% if current_user.has_role(Role.QA, Role.ADMIN) %}
-        <li class="nav-item"><a class="nav-link {% if request.endpoint == 'reports.compare' %}active{% endif %}"
-            href="{{ url_for('reports.compare') }}" id="nav-compare" data-testid="nav-compare">Compare runs</a></li>
-        {% endif %}
-        {% if current_user.is_admin %}
-        <li class="nav-item"><a class="nav-link {% if request.endpoint == 'admin.models' %}active{% endif %}"
-            href="{{ url_for('admin.models') }}" id="nav-admin-models" data-testid="nav-admin-models">Models</a></li>
-        <li class="nav-item"><a class="nav-link {% if request.endpoint == 'admin.users' %}active{% endif %}"
-            href="{{ url_for('admin.users') }}" id="nav-admin-users" data-testid="nav-admin-users">Users</a></li>
-        <li class="nav-item"><a class="nav-link {% if request.endpoint == 'admin.logs' %}active{% endif %}"
-            href="{{ url_for('admin.logs') }}" id="nav-admin-logs" data-testid="nav-admin-logs">Logs</a></li>
-        {% endif %}
-      </ul>
-      <div class="d-flex align-items-center gap-2 text-light">
-        <span class="small" id="nav-user-name" data-testid="nav-user-name">{{ current_user.name }}</span>
-        <span class="badge text-bg-secondary" id="nav-user-role" data-testid="nav-user-role"
-              data-role="{{ current_user.role }}">{{ current_user.role_label }}</span>
-        <form method="post" action="{{ url_for('auth.logout') }}" class="m-0" id="logout-form">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="btn btn-outline-light btn-sm" id="logout-btn" data-testid="logout-btn">Log out</button>
-        </form>
+
+{% macro flashes() %}
+<div id="flash-container" data-testid="flash-container">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      {% set cat = category if category in ('success', 'error', 'warning', 'info') else 'info' %}
+      <div class="alert alert-{{ 'danger' if cat == 'error' else cat }} alert-dismissible" role="alert"
+           id="flash-{{ cat }}-{{ loop.index }}" data-testid="flash-{{ cat }}">
+        <span class="flash-message">{{ message }}</span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"
+                id="flash-close-{{ loop.index }}" data-testid="flash-close-btn"></button>
+      </div>
+    {% endfor %}
+  {% endwith %}
+</div>
+{% endmacro %}
+
+{% macro theme_button(cls) %}
+<button type="button" class="btn btn-sm {{ cls }} d-inline-flex align-items-center gap-2" id="theme-toggle-btn"
+        data-testid="theme-toggle-btn" data-theme-toggle aria-label="Switch colour theme">
+  <span class="theme-icon-light">{{ icon('moon') }}</span><span class="theme-icon-dark">{{ icon('sun') }}</span>
+  <span class="theme-label">Theme</span>
+</button>
+{% endmacro %}
+
+{% if current_user.is_authenticated %}
+{% macro nav_item(endpoint, testid, label, icon_name, active_endpoints=None) %}
+<li class="nav-item">
+  <a class="nav-link {% if request.endpoint in (active_endpoints or (endpoint,)) %}active{% endif %}"
+     {% if request.endpoint in (active_endpoints or (endpoint,)) %}aria-current="page"{% endif %}
+     href="{{ url_for(endpoint) }}" id="{{ testid }}" data-testid="{{ testid }}">{{ icon(icon_name) }}<span>{{ label }}</span></a>
+</li>
+{% endmacro %}
+<div class="app-shell">
+  <nav class="navbar navbar-expand-lg sidebar" id="main-nav" data-testid="main-nav" aria-label="Main">
+    <div class="container-fluid">
+      <a class="navbar-brand brand" href="{{ url_for('main.index') }}" id="nav-brand" data-testid="nav-brand">
+        <span class="brand-mark">{{ icon('bug') }}</span>
+        <span>Defect Predictor<small>Find risky code first</small></span>
+      </a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav-collapse"
+              aria-controls="nav-collapse" aria-expanded="false" aria-label="Toggle navigation"
+              id="nav-toggle-btn" data-testid="nav-toggle-btn">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+      <div class="collapse navbar-collapse" id="nav-collapse">
+        <ul class="navbar-nav">
+          {{ nav_item('main.dashboard', 'nav-dashboard', 'Dashboard', 'dashboard') }}
+          {% if current_user.can_submit %}
+          {{ nav_item('upload.upload', 'nav-upload', 'Analyze code', 'search') }}
+          {% endif %}
+          {{ nav_item('reports.list_reports', 'nav-reports', 'All reports' if current_user.can_view_all_reports else 'My reports',
+                      'file', ('reports.list_reports', 'reports.detail')) }}
+          {% if current_user.has_role(Role.QA, Role.ADMIN) %}
+          {{ nav_item('reports.compare', 'nav-compare', 'Compare runs', 'compare') }}
+          {% endif %}
+          {% if current_user.is_admin %}
+          <li class="nav-section" aria-hidden="true">Admin</li>
+          {{ nav_item('admin.models', 'nav-admin-models', 'Models', 'cpu', ('admin.models', 'admin.job')) }}
+          {{ nav_item('admin.users', 'nav-admin-users', 'Users', 'users') }}
+          {{ nav_item('admin.logs', 'nav-admin-logs', 'Logs', 'list') }}
+          {% endif %}
+        </ul>
+        <div class="sidebar-user mt-lg-auto">
+          <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+            <div class="min-w-0">
+              <div class="user-name" id="nav-user-name" data-testid="nav-user-name">{{ current_user.name }}</div>
+              <span class="role-pill" id="nav-user-role" data-testid="nav-user-role"
+                    data-role="{{ current_user.role }}">{{ current_user.role_label }}</span>
+            </div>
+          </div>
+          <div class="d-flex gap-2">
+            {{ theme_button('btn-outline-secondary btn-sidebar flex-fill justify-content-center') }}
+            <form method="post" action="{{ url_for('auth.logout') }}" class="m-0 flex-fill" id="logout-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-outline-secondary btn-sidebar btn-sm w-100 d-inline-flex align-items-center justify-content-center gap-2"
+                      id="logout-btn" data-testid="logout-btn">{{ icon('logout') }}Log out</button>
+            </form>
+          </div>
+        </div>
       </div>
     </div>
-    {% else %}
-    <div class="d-flex gap-2">
-      <a class="btn btn-outline-light btn-sm" href="{{ url_for('auth.login') }}" id="nav-login" data-testid="nav-login">Log in</a>
-      <a class="btn btn-light btn-sm" href="{{ url_for('auth.register') }}" id="nav-register" data-testid="nav-register">Register</a>
-    </div>
-    {% endif %}
-  </div>
-</nav>
+  </nav>
 
-<main class="container-xl py-4" id="main-content" data-testid="main-content">
-  <div id="flash-container" data-testid="flash-container">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-      {% for category, message in messages %}
-        {% set cat = category if category in ('success', 'error', 'warning', 'info') else 'info' %}
-        <div class="alert alert-{{ 'danger' if cat == 'error' else cat }} alert-dismissible" role="alert"
-             id="flash-{{ cat }}-{{ loop.index }}" data-testid="flash-{{ cat }}">
-          <span class="flash-message">{{ message }}</span>
-          <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"
-                  id="flash-close-{{ loop.index }}" data-testid="flash-close-btn"></button>
+  <main class="app-main" id="main-content" data-testid="main-content">
+    <div class="page-container">
+      {{ flashes() }}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+{% else %}
+<div class="auth-shell">
+  <section class="auth-hero" aria-label="About Defect Predictor">
+    <div>
+      <div class="brand text-white mb-5">
+        <span class="brand-mark">{{ icon('bug') }}</span>
+        <span>Defect Predictor<small>Find risky code first</small></span>
+      </div>
+      <h2>Know which files are most likely to break before you review them.</h2>
+      <p class="lead-sm mt-3">Paste a GitHub URL or upload a project. Every function and class gets a defect-risk score from
+        a model trained on NASA and PROMISE defect data, with the metrics that drove it.</p>
+      <ul>
+        <li>{{ icon('activity') }}<span>Risk ranking with SHAP explanations per function and class</span></li>
+        <li>{{ icon('shield') }}<span>Line-level findings from ruff (likely bugs) and bandit (security)</span></li>
+        <li>{{ icon('flame') }}<span>Hotspots: risky code that also changes often in Git history</span></li>
+      </ul>
+    </div>
+    <div class="small text-secondary mt-4">Open source · MIT licence · code is parsed, never executed</div>
+  </section>
+  <main class="auth-panel" id="main-content" data-testid="main-content">
+    <div class="auth-card">
+      <nav class="d-flex justify-content-between align-items-center mb-4" id="main-nav" data-testid="main-nav" aria-label="Account">
+        <div class="d-flex gap-2">
+          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('auth.login') }}" id="nav-login" data-testid="nav-login">Log in</a>
+          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('auth.register') }}" id="nav-register" data-testid="nav-register">Register</a>
         </div>
-      {% endfor %}
-    {% endwith %}
-  </div>
-  {% block content %}{% endblock %}
-</main>
+        {{ theme_button('btn-outline-secondary') }}
+      </nav>
+      {{ flashes() }}
+      {{ self.content() }}
+    </div>
+  </main>
+</div>
+{% endif %}
 
 <div class="loading-overlay" id="loading-overlay" data-testid="loading-indicator" hidden aria-live="polite">
   <div class="loading-box">
     <div class="spinner-border text-primary" role="status"></div>
     <div class="mt-3 fw-semibold" id="loading-text">Working…</div>
-    <div class="small text-secondary">This can take up to a minute for large repositories.</div>
   </div>
 </div>
 

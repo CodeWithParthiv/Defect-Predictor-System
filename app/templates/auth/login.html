@@ -2,10 +2,15 @@
 {% block title %}Log in{% endblock %}
 {% block page_id %}login{% endblock %}
 {% block content %}
-<div class="card auth-card">
-  <div class="card-body p-4">
+<div class="card">
+  <div class="card-body p-4 p-sm-5">
     <h1 class="h4 mb-1" id="login-heading" data-testid="login-heading">Log in</h1>
-    <p class="text-secondary small mb-4">Software Defect Prediction System</p>
+    <p class="text-secondary small mb-4">Log in to analyze code and read your reports.</p>
+    {% if config.SHOW_DEMO_ACCOUNTS %}
+    <div class="alert alert-info small py-2" id="demo-accounts-hint" data-testid="demo-accounts-hint">
+      Demo: <code>dev@test.com</code> / <code>Test@1234</code> (also <code>qa@</code> and <code>admin@test.com</code>)
+    </div>
+    {% endif %}
     <form method="post" action="{{ url_for('auth.login', next=request.args.get('next')) }}" novalidate
           id="login-form" data-testid="login-form">
       {{ form.hidden_tag() }}

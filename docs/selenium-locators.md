@@ -58,6 +58,7 @@ Upload fixture: `data/samples/sample_project.zip` (8 files; riskiest `legacy/rep
 | `nav-admin-logs` | nav link | Admin |
 | `nav-user-name` | current user's name | |
 | `nav-user-role` | role badge | attribute `data-role` = `developer` / `qa` / `admin` |
+| `theme-toggle-btn` | button | switches light/dark theme (saved in the browser) |
 | `logout-btn` | button (POST form) | |
 | `nav-login` | link | logged out |
 | `nav-register` | link | logged out |
@@ -78,6 +79,7 @@ Upload fixture: `data/samples/sample_project.zip` (8 files; riskiest `legacy/rep
 | `login-remember-checkbox` | "remember me" checkbox |
 | `login-submit-btn` | submit button |
 | `login-register-link` | link to /register |
+| `demo-accounts-hint` | alert | only when `SHOW_DEMO_ACCOUNTS` is on |
 
 Failure → stays on /login with `flash-error` "Invalid email or password." (or "…deactivated…").
 
@@ -127,6 +129,7 @@ Success → /login with `flash-success` "Account created…". New users are Deve
 | `git-panel` | Git URL panel | hidden when File is selected |
 | `git-url-input` | URL input | public `https://github.com/owner/repo` etc. |
 | `git-ref-input` | text input | optional branch, tag or commit SHA |
+| `example-requests-btn` / `example-flask-btn` | buttons | fill the URL (and ref) with an example repository |
 | `git-token-input` | password input | only rendered when `ALLOW_GIT_TOKENS` is on |
 | `report-title-input` | optional report title | |
 | `analyze-btn` | submit | success → `/reports/<id>` with `status-done`; error → `flash-error` on /upload |
@@ -165,12 +168,20 @@ Success → /login with `flash-success` "Account created…". New users are Deve
 | `export-csv-btn` | file-level CSV download link | `/reports/<id>/export.csv` |
 | `export-units-csv-btn` | unit-level CSV link | `/reports/<id>/export.csv?level=unit` |
 | `export-pdf-btn` | PDF link | `/reports/<id>/export.pdf` |
-| `summary-<key>` | summary value | key: `files`, `high`, `medium`, `low`, `max-prob`, `units` |
+| `summary-<key>` | summary value | key: `files`, `high`, `medium`, `low`, `findings`, `units` |
+| `summary-max-prob` | hidden value | highest file score (visually hidden) |
 | `risk-chart` | doughnut `<canvas>` | `data-rendered="true"` when drawn |
 | `top-files-chart` | bar `<canvas>` | `data-rendered="true"` when drawn |
 | `report-warning` | warning alert(s) | e.g. partial metrics for non-Python files |
 | `report-table` | ranked file table | default order: probability desc; `data-sorted-by="<key>:<ascending|descending>"` after a header click |
 | `sort-rank` / `sort-file` / `sort-language` / `sort-risk` / `sort-probability` / `sort-loc` / `sort-max-cc` | sortable header buttons | first click: numbers ↓, text A→Z |
+| `sort-hotspot` / `sort-findings` | sortable header buttons | only when the report has Git history / static findings |
+| `report-filter-input` | search input | filters rows by path |
+| `risk-filter-<level>` | radio chips | level: `all`, `high`, `medium`, `low` |
+| `report-filter-count` | number | rows currently shown |
+| `hotspots-card` / `hotspot-row` | card / rows | Git submissions only: top files by risk x change frequency |
+| `findings-count-<path>` | pill | number of ruff/bandit findings for the file |
+| `findings-<path>` | list | findings inside the expanded unit panel |
 | `report-row-<path-key>` | file row | attribute `data-path` = original path |
 | `file-path-<path-key>` | path text | |
 | `risk-badge-<path-key>` | risk badge | text and `data-risk` = `High` / `Medium` / `Low` |
