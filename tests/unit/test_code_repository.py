@@ -133,6 +133,16 @@ def test_git_clone_public_repo(repo, online):
         assert (ws.path / "README").exists()
         assert not (ws.path / ".git").exists()
         assert len(ws.meta.get("commit", "")) == 40
+        assert ws.meta["history"]["commits_analysed"] >= 1
+    finally:
+        repo.cleanup(ws)
+
+
+@pytest.mark.network
+def test_git_fetch_tag(repo, online):
+    ws = repo.from_git("https://github.com/octocat/Hello-World", ref="master")
+    try:
+        assert (ws.path / "README").exists()
     finally:
         repo.cleanup(ws)
 
@@ -146,24 +156,39 @@ def test_git_clone_missing_repo(repo, online):
 # ---------------------------------------------------------------------- git (hermetic)
 @pytest.fixture
 def fake_git(monkeypatch):
-    """Replace `git clone` with a scripted fake; returns a dict to configure behaviour."""
-    behaviour = {"mode": "ok", "files": {"src/app.py": b"x = 1\n"}}
+    """Replace git with a scripted fake; returns a dict to configure behaviour."""
+    from app.metrics.process_metrics import FIELD_SEP, RECORD_SEP
+    behaviour = {"mode": "ok", "files": {"src/app.py": b"x = 1\n"}, "calls": [], "envs": []}
 
     def run(cmd, **kwargs):
-        assert cmd[0] == "git" and "clone" in cmd and "--depth" in cmd
-        assert kwargs["env"]["GIT_TERMINAL_PROMPT"] == "0" and kwargs["timeout"] == 60
-        dest = Path(cmd[-1])
-        if behaviour["mode"] == "timeout":
-            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
-        if behaviour["mode"] == "missing-git":
-            raise FileNotFoundError("git")
-        if behaviour["mode"] == "fail":
-            return subprocess.CompletedProcess(cmd, 128, "", "Cloning...\nfatal: repository not found\n")
-        for rel, data in behaviour["files"].items():
-            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
-            (dest / rel).write_bytes(data)
-        (dest / ".git").mkdir(exist_ok=True)
-        return subprocess.CompletedProcess(cmd, 0, "", "")
+        assert cmd[0] == "git" and kwargs["env"]["GIT_TERMINAL_PROMPT"] == "0"
+        assert 0 < kwargs["timeout"] <= 60
+        sub = next(a for a in cmd[1:] if not a.startswith("-") and "=" not in a)
+        behaviour["calls"].append(cmd)
+        behaviour["envs"].append(kwargs["env"])
+        dest = Path(kwargs["cwd"])
+        if sub == "fetch":
+            if behaviour["mode"] == "timeout":
+                raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+            if behaviour["mode"] == "missing-git":
+                raise FileNotFoundError("git")
+            if behaviour["mode"] == "fail":
+                return subprocess.CompletedProcess(cmd, 128, "", "fatal: repository not found\n")
+            if behaviour["mode"] == "bad-ref":
+                return subprocess.CompletedProcess(cmd, 128, "", "fatal: couldn't find remote ref x\n")
+        if sub == "checkout":
+            for rel, data in behaviour["files"].items():
+                (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+                (dest / rel).write_bytes(data)
+        if sub == "init":
+            (dest / ".git").mkdir(exist_ok=True)
+        out = ""
+        if sub == "log" and "-1" in cmd:
+            out = "a" * 40 + FIELD_SEP + "2024-01-01T00:00:00Z\n"
+        elif sub == "log":
+            out = (f"{RECORD_SEP}{'a' * 40}{FIELD_SEP}me@x{FIELD_SEP}2024-01-01T00:00:00Z"
+                   f"{FIELD_SEP}Fix bug\n\nsrc/app.py\n")
+        return subprocess.CompletedProcess(cmd, 0, out, "")
 
     monkeypatch.setattr("app.services.code_repository.subprocess.run", run)
     return behaviour
@@ -172,7 +197,41 @@ def fake_git(monkeypatch):
 def test_git_clone_success_strips_git_dir(repo, fake_git):
     ws = repo.from_git("https://github.com/owner/repo")
     assert (ws.path / "src" / "app.py").exists() and not (ws.path / ".git").exists()
-    assert ws.source_type == "git" and ws.meta == {}   # metadata is best-effort
+    assert ws.source_type == "git" and ws.meta["commit"] == "a" * 40
+    assert ws.meta["ref"] == "default branch"
+    assert ws.meta["history"]["files"]["src/app.py"] == {
+        "commits": 1, "authors": 1, "fix_commits": 1, "last_changed": "2024-01-01T00:00:00Z"}
+    fetch = next(c for c in fake_git["calls"] if "fetch" in c)
+    assert fetch[-1] == "HEAD" and "--filter=blob:none" in fetch
+
+
+def test_git_ref_is_fetched(repo, fake_git):
+    repo.from_git("https://github.com/owner/repo", ref="release/1.2")
+    fetch = next(c for c in fake_git["calls"] if "fetch" in c)
+    assert fetch[-1] == "release/1.2"
+
+
+@pytest.mark.parametrize("ref", ["-upload-pack=x", "a:b", "a..b", "a b", "main~1", "x.lock", "+main"])
+def test_git_ref_rejects_unsafe(repo, ref):
+    with pytest.raises(GitCloneError, match="may only contain"):
+        repo.from_git("https://github.com/owner/repo", ref=ref)
+
+
+def test_git_missing_ref_message(repo, fake_git):
+    fake_git["mode"] = "bad-ref"
+    with pytest.raises(GitCloneError, match="does not exist"):
+        repo.from_git("https://github.com/owner/repo", ref="nope")
+    assert not any(repo.root.iterdir())
+
+
+def test_git_token_stays_out_of_command_line(repo, fake_git):
+    import base64
+    repo.from_git("https://github.com/owner/repo", token="ghp_secret123")
+    assert not any("ghp_secret123" in arg for c in fake_git["calls"] for arg in c)
+    env = fake_git["envs"][0]
+    assert env["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraheader"
+    value = env["GIT_CONFIG_VALUE_0"].split()[-1]
+    assert base64.b64decode(value).decode() == "x-access-token:ghp_secret123"
 
 
 @pytest.mark.parametrize("mode,msg", [("timeout", "longer than 60 s"),

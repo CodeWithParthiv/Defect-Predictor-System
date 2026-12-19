@@ -15,6 +15,11 @@ def _path(name: str, default: str) -> Path:
     return p if p.is_absolute() else BASE_DIR / p
 
 
+def _flag(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    return default if value is None else value.strip().lower() in ("1", "true", "yes", "on")
+
+
 def _db_url(default_path: Path) -> str:
     url = os.getenv("DATABASE_URL")
     if not url:
@@ -50,6 +55,20 @@ class Config:
     ALLOWED_GIT_HOSTS = [h.strip().lower() for h in
                          os.getenv("ALLOWED_GIT_HOSTS", "github.com,gitlab.com,bitbucket.org").split(",")
                          if h.strip()]
+    # Commits of history fetched for process metrics (change frequency, authors, fix commits).
+    GIT_HISTORY_DEPTH = int(os.getenv("GIT_HISTORY_DEPTH", "300"))
+    # Personal access tokens for private repos. Off by default: when on, users hand their
+    # tokens to this server (used for one clone, never stored or logged).
+    ALLOW_GIT_TOKENS = _flag("ALLOW_GIT_TOKENS", False)
+
+    # Background analysis: worker threads and how many jobs may wait or run at once.
+    ANALYSIS_WORKERS = int(os.getenv("ANALYSIS_WORKERS", "2"))
+    MAX_ACTIVE_ANALYSES = int(os.getenv("MAX_ACTIVE_ANALYSES", "10"))
+    ANALYSIS_SYNC = False  # tests run analyses inline
+
+    # Static analysis of Python files with ruff (likely bugs) and bandit (security).
+    STATIC_ANALYSIS = _flag("STATIC_ANALYSIS", True)
+    STATIC_ANALYSIS_TIMEOUT_SEC = int(os.getenv("STATIC_ANALYSIS_TIMEOUT_SEC", "90"))
 
     RISK_MEDIUM_THRESHOLD = float(os.getenv("RISK_MEDIUM_THRESHOLD", "0.4"))
     RISK_HIGH_THRESHOLD = float(os.getenv("RISK_HIGH_THRESHOLD", "0.7"))
@@ -65,3 +84,4 @@ class TestConfig(Config):
     WTF_CSRF_ENABLED = False
     SQLALCHEMY_DATABASE_URI = "sqlite://"
     EXACT_SHAP_BUDGET_SEC = 2.0
+    ANALYSIS_SYNC = True
