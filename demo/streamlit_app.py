@@ -14,6 +14,7 @@ import threading
 from pathlib import Path
 
 import pandas as pd
+import sklearn
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -168,3 +169,6 @@ if payload:
         st.download_button("Download files CSV", ReportService.to_csv(payload), "defect-risk-files.csv", "text/csv")
         st.download_button("Download full report (JSON)", json.dumps(payload, indent=1),
                            "defect-risk-report.json", "application/json")
+
+st.caption(f"Python {sys.version.split()[0]} · scikit-learn {sklearn.__version__} · "
+           "the shipped models expect Python 3.11 and scikit-learn 1.7.2")
