@@ -1,0 +1,22 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+htmlcov/
+.env
+instance/*.db
+instance/uploads/
+instance/workspaces/
+logs/*.log*
+data/processed/*
+!data/processed/.gitkeep
+.ipynb_checkpoints/
+# models/*.joblib are shipped (the app needs them); retrained ones are ignored below
+models/*_v[2-9]*_*.joblib
+models/*_v[1-9][0-9]*_*.joblib
+instance/training_results/
+tests/selenium/artifacts/
+.coverage.*
+reports/
+logs/
