@@ -7,7 +7,7 @@ function and class with machine-learning models trained on public defect dataset
 score with SHAP, adds line-level findings from static analysers, and combines the risk with Git
 history to show the *hotspots*: risky code that also keeps changing.
 
-**[Try the live demo](https://defect-predictor-app-by-parthiv.streamlit.app/)**: paste any public GitHub repository.
+**[Try the live demo](https://defect-predictor-system-by-parthiv.streamlit.app/)**: paste any public GitHub repository.
 
 ![Report page](docs/screenshots/report.png)
 
@@ -141,7 +141,7 @@ python scripts/predict.py path/to/project --pdf report.pdf --csv report.csv
 
 ## Public demo (Streamlit Community Cloud)
 
-Live: **https://defect-predictor-app-by-parthiv.streamlit.app/**
+Live: **https://defect-predictor-system-by-parthiv.streamlit.app/**
 
 `demo/streamlit_app.py` is a small front end on the same pipeline: paste a public GitHub or
 GitLab URL (and optionally a branch, tag or commit) and get the ranked files, hotspots, findings
