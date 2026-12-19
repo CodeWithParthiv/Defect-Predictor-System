@@ -31,9 +31,11 @@ class Submission(db.Model):
 
 
 class ReportStatus:
+    QUEUED = "queued"
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"
+    ACTIVE = (QUEUED, RUNNING)
 
 
 class Report(db.Model):

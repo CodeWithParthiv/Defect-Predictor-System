@@ -45,7 +45,7 @@ def seed_all(with_report: bool = True) -> list[str]:
     if with_report and not db.session.scalar(db.select(Report).filter_by(title=SAMPLE_REPORT_TITLE)):
         from app.services.analysis_service import analyse_upload
         report = analyse_upload(users[Role.DEVELOPER], "sample_project.zip",
-                                io.BytesIO(sample_zip_bytes()), title=SAMPLE_REPORT_TITLE)
+                                io.BytesIO(sample_zip_bytes()), title=SAMPLE_REPORT_TITLE, sync=True)
         out.append(f"created sample report #{report.id} for dev@test.com "
                    f"({report.n_files} files, {report.n_medium} medium, {report.n_high} high)")
     return out

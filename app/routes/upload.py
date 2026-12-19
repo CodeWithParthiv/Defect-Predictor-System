@@ -27,8 +27,9 @@ def upload():
                 if form.source.data == "git":
                     if not form.git_url.data:
                         raise SDPError("Please enter a Git repository URL.")
-                    report = analysis_service.analyse_git(current_user, form.git_url.data,
-                                                          form.title.data)
+                    report = analysis_service.analyse_git(
+                        current_user, form.git_url.data, form.title.data,
+                        ref=form.git_ref.data, token=form.git_token.data or None)
                 else:
                     f = form.file.data
                     if f is None or not f.filename:
@@ -40,7 +41,9 @@ def upload():
             except SDPError as exc:
                 flash(exc.user_message, "error")
             else:
-                flash(f"Analysis complete: {report.n_files} file(s) analysed.", "success")
+                if report.is_done:
+                    flash(f"Analysis complete: {report.n_files} file(s) analysed.", "success")
                 return redirect(url_for("reports.detail", report_id=report.id))
     return render_template("upload.html", form=form, languages=SUPPORTED_LANGUAGES,
-                           max_mb=cfg.MAX_UPLOAD_MB, git_hosts=cfg.ALLOWED_GIT_HOSTS)
+                           max_mb=cfg.MAX_UPLOAD_MB, git_hosts=cfg.ALLOWED_GIT_HOSTS,
+                           allow_tokens=cfg.ALLOW_GIT_TOKENS)

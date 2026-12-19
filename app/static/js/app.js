@@ -1,4 +1,4 @@
-/* SDP front-end helpers: loading overlay, sortable tables, upload source toggle. No network calls. */
+/* SDP front-end helpers: loading overlay, sortable tables, upload source toggle, job progress polling. */
 (function () {
   "use strict";
 
@@ -67,4 +67,20 @@
   }
   sourceRadios.forEach(function (r) { r.addEventListener("change", syncSource); });
   if (sourceRadios.length) syncSource();
+  // Report page while an analysis runs: poll its status, reload when it finishes.
+  var progress = document.getElementById("report-progress");
+  if (progress) {
+    var stageEl = document.getElementById("report-stage");
+    var poll = function () {
+      fetch(progress.getAttribute("data-status-url"), { headers: { "Accept": "application/json" } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (data && (data.status === "done" || data.status === "failed")) { window.location.reload(); return; }
+          if (data && data.stage && stageEl) stageEl.textContent = data.stage;
+          setTimeout(poll, 1500);
+        })
+        .catch(function () { setTimeout(poll, 5000); });
+    };
+    setTimeout(poll, 1000);
+  }
 })();

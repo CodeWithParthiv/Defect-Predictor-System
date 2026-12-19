@@ -26,6 +26,8 @@ class UploadForm(FlaskForm):
     title = StringField("Report title (optional)", validators=[Optional(), Length(max=200)])
     file = FileField("Source file or .zip")
     git_url = StringField("Git URL", validators=[Optional(), URL(require_tld=True)])
+    git_ref = StringField("Branch, tag or commit", validators=[Optional(), Length(max=200)])
+    git_token = PasswordField("Access token", validators=[Optional(), Length(max=512)])
 
 
 class RoleForm(FlaskForm):

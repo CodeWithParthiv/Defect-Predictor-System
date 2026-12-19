@@ -27,6 +27,10 @@ GitPython==3.2.1
 # Reports
 reportlab==4.5.1
 
+# Static analysis (findings next to the model score)
+ruff==0.8.6
+bandit==1.8.0
+
 # Testing
 pytest==8.4.2
 pytest-cov==6.3.0

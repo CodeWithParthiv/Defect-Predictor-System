@@ -2,6 +2,9 @@
 from app import create_app
 
 app = create_app()
+with app.app_context():  # jobs run in this process; any left unfinished died with the last one
+    from app.services.analysis_service import fail_interrupted
+    fail_interrupted()
 
 if __name__ == "__main__":
     cfg = app.config_obj

@@ -31,7 +31,16 @@
           <label for="git-url-input" class="form-label">Public Git URL (HTTPS)</label>
           <input type="url" name="git_url" class="form-control" id="git-url-input" data-testid="git-url-input"
                  placeholder="https://github.com/owner/repository" value="{{ form.git_url.data or '' }}">
-          <div class="form-text">Allowed hosts: {{ git_hosts | join(', ') }}. Shallow clone of the default branch.</div>
+          <div class="form-text">Allowed hosts: {{ git_hosts | join(', ') }}.</div>
+          <label for="git-ref-input" class="form-label mt-3">Branch, tag or commit <span class="text-secondary">(optional)</span></label>
+          <input type="text" name="git_ref" class="form-control" id="git-ref-input" data-testid="git-ref-input"
+                 maxlength="200" placeholder="default branch" value="{{ form.git_ref.data or '' }}">
+          {% if allow_tokens %}
+          <label for="git-token-input" class="form-label mt-3">Access token <span class="text-secondary">(private repositories only)</span></label>
+          <input type="password" name="git_token" class="form-control" id="git-token-input" data-testid="git-token-input"
+                 autocomplete="off" maxlength="512">
+          <div class="form-text">Used for this one clone. It is never stored or logged.</div>
+          {% endif %}
         </div>
 
         <div class="mb-4">

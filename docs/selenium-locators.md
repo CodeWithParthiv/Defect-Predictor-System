@@ -32,7 +32,7 @@ The page audit `tests/integration/test_testids.py` enforces "testid + unique id"
 |---|---|
 | `status-done` | report page when the analysis finished; compare page when a comparison is shown; training-job page when training succeeded |
 | `status-failed` | report page of a failed analysis; training-job page when training failed |
-| `status-running` | report page while an analysis is still running (normally never seen: analysis is synchronous) |
+| `status-running` | report page while an analysis is queued or running (analyses run in the background; the page reloads itself when done, so wait for `status-done`) |
 | `loading-indicator` | overlay shown while a long form submission (upload / retrain) is in flight; on the job page, the running spinner (page auto-refreshes every 3 s) |
 
 Charts are drawn without animation; `risk-chart` / `top-files-chart` get `data-rendered="true"` once drawn.
@@ -126,6 +126,8 @@ Success → /login with `flash-success` "Account created…". New users are Deve
 | `upload-file-input` | `<input type=file>` | `send_keys(absolute_path)`; source file or `.zip` |
 | `git-panel` | Git URL panel | hidden when File is selected |
 | `git-url-input` | URL input | public `https://github.com/owner/repo` etc. |
+| `git-ref-input` | text input | optional branch, tag or commit SHA |
+| `git-token-input` | password input | only rendered when `ALLOW_GIT_TOKENS` is on |
 | `report-title-input` | optional report title | |
 | `analyze-btn` | submit | success → `/reports/<id>` with `status-done`; error → `flash-error` on /upload |
 | `supported-languages` | info text | |
@@ -157,6 +159,8 @@ Success → /login with `flash-success` "Account created…". New users are Deve
 | `report-meta` | source / owner / date | |
 | `status-done` / `status-failed` / `status-running` | status marker | see sync markers |
 | `report-error` | error alert | failed analyses |
+| `report-progress` | progress card | queued / running analyses |
+| `report-stage` | text | current step of a running analysis |
 | `report-pending` | info alert | still running |
 | `export-csv-btn` | file-level CSV download link | `/reports/<id>/export.csv` |
 | `export-units-csv-btn` | unit-level CSV link | `/reports/<id>/export.csv?level=unit` |

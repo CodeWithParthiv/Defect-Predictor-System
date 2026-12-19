@@ -125,10 +125,21 @@ def test_upload_zip_and_exports(dev, app):
     ("notes.txt", b"hello", "not a supported source file"),
     ("empty.py", b"", "empty"),
     ("broken.zip", b"PK\x03\x04junk", "corrupt"),
+])
+def test_upload_errors_are_flashed(dev, filename, data, message):
+    """Invalid uploads are rejected in the request, before a job is queued."""
+    r = upload(dev, filename, data)
+    html = r.get_data(as_text=True)
+    assert "flash-error" in collect_testids(html), html[:500]
+    assert message in html
+
+
+@pytest.mark.parametrize("filename,data,message", [
     ("only_text.zip", None, "supported language"),
     ("bad.py", b"def f(:\n", "could be parsed"),
 ])
-def test_upload_errors_are_flashed(dev, filename, data, message):
+def test_analysis_errors_fail_the_report(dev, filename, data, message):
+    """Problems found while analysing (inside the job) show on the report page."""
     if data is None:
         import zipfile
         buf = io.BytesIO()
@@ -137,8 +148,42 @@ def test_upload_errors_are_flashed(dev, filename, data, message):
         data = buf.getvalue()
     r = upload(dev, filename, data)
     html = r.get_data(as_text=True)
-    assert "flash-error" in collect_testids(html), html[:500]
+    assert {"report-error", "status-failed"} <= collect_testids(html), html[:500]
     assert message in html
+    rid = int(r.request.path.rsplit("/", 1)[-1])
+    status = dev.get(f"/reports/{rid}/status").get_json()
+    assert status["status"] == "failed" and message in status["error"]
+
+
+def test_background_job_runs_and_reports_progress(tmp_path):
+    """Non-sync mode: the request returns a queued report; the worker finishes it."""
+    import time
+    from tests.helpers import build_test_app
+    from tests.integration.conftest import login
+    app = build_test_app(tmp_path, seed=True, ANALYSIS_SYNC=False, STATIC_ANALYSIS=False)
+    client = app.test_client()
+    login(client, "dev@test.com")
+    r = upload(client, "a.py", b"def f(x):\n    return x + 1\n", follow=False)
+    rid = int(r.headers["Location"].rsplit("/", 1)[-1])
+    for _ in range(120):
+        status = client.get(f"/reports/{rid}/status").get_json()
+        if status["status"] in ("done", "failed"):
+            break
+        time.sleep(0.25)
+    assert status["status"] == "done", status
+    assert "status-done" in collect_testids(client.get(f"/reports/{rid}").get_data(as_text=True))
+    app.extensions["analysis_executor"].shutdown(wait=True)
+
+
+def test_capacity_limit_rejects_new_jobs(tmp_path):
+    from tests.helpers import build_test_app
+    from tests.integration.conftest import login
+    app = build_test_app(tmp_path, seed=True)
+    app.config_obj.MAX_ACTIVE_ANALYSES = 0
+    client = app.test_client()
+    login(client, "dev@test.com")
+    html = upload(client, "a.py", b"x = 1\n").get_data(as_text=True)
+    assert "server is busy" in html
 
 
 def test_upload_without_file_and_bad_git(dev):

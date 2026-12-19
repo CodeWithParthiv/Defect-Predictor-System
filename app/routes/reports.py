@@ -7,6 +7,7 @@ from app.extensions import db
 from app.forms import CompareForm
 from app.models import Report, ReportStatus, Role
 from app.routes.decorators import roles_required
+from app.services import analysis_service
 from app.services.audit_service import audit
 from app.services.report_service import ReportService
 
@@ -55,6 +56,15 @@ def list_reports():
 def detail(report_id: int):
     report = _get_visible(report_id)
     return render_template("reports/detail.html", report=report, payload=report.payload)
+
+
+@bp.get("/<int:report_id>/status")
+@login_required
+def status(report_id: int):
+    """Polled by the report page while the analysis runs."""
+    report = _get_visible(report_id)
+    return {"status": report.status, "stage": analysis_service.stage(report.id),
+            "error": report.error}
 
 
 def _require_done(report: Report) -> None:
