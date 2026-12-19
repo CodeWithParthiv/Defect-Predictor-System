@@ -9,7 +9,7 @@ history to show the *hotspots*: risky code that also keeps changing.
 
 ![Report page](docs/screenshots/report.png)
 
-[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
+[![CI](https://github.com/CodeWithParthiv/Defect-Predictor-System/actions/workflows/ci.yml/badge.svg)](https://github.com/CodeWithParthiv/Defect-Predictor-System/actions/workflows/ci.yml)
 ![Python 3.11](https://img.shields.io/badge/python-3.11-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
@@ -104,6 +104,7 @@ where to look first, not as a verdict on a file.
 ### Docker
 
 ```bash
+git clone https://github.com/CodeWithParthiv/Defect-Predictor-System.git && cd Defect-Predictor-System
 docker build -t defect-predictor .
 docker run -p 5000:5000 -e SECRET_KEY=change-me -e SEED_DEMO_DATA=1 -e SHOW_DEMO_ACCOUNTS=1 defect-predictor
 # open http://127.0.0.1:5000 and log in as dev@test.com / Test@1234
