@@ -180,6 +180,8 @@ Success → /login with `flash-success` "Account created…". New users are Deve
 | `risk-filter-<level>` | radio chips | level: `all`, `high`, `medium`, `low` |
 | `report-filter-count` | number | rows currently shown |
 | `hotspots-card` / `hotspot-row` | card / rows | Git submissions only: top files by risk x change frequency |
+| `hotspot-risk-<path>` | risk badge | risk of a hotspot file |
+| `breadcrumb-reports-link` | link | back to the reports list |
 | `findings-count-<path>` | pill | number of ruff/bandit findings for the file |
 | `findings-<path>` | list | findings inside the expanded unit panel |
 | `report-row-<path-key>` | file row | attribute `data-path` = original path |

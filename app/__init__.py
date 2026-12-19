@@ -124,6 +124,11 @@ def _register_template_helpers(app: Flask) -> None:
             return str(value)
         return f"{int(f)}" if f.is_integer() else f"{f:.2f}"
 
+    @app.template_filter("thousands")
+    def thousands(value) -> str:
+        """1234567 -> '1,234,567'; non-numbers pass through unchanged."""
+        return f"{value:,}" if isinstance(value, int) and not isinstance(value, bool) else str(value)
+
     @app.template_filter("dt")
     def dt(value) -> str:
         return value.strftime("%Y-%m-%d %H:%M") + " UTC" if value else "–"

@@ -16,24 +16,22 @@
   {% endif %}
 </header>
 
-<div class="row g-3 mb-4">
-  {% for key, label, cls, accent in [('reports', 'Reports', '', ''), ('files', 'Files analysed', '', ''),
-                             ('high', 'High-risk files', 'text-danger', 'accent-high'), ('medium', 'Medium-risk files', 'text-warning', 'accent-medium'),
-                             ('low', 'Low-risk files', 'text-success', 'accent-low')] %}
-  <div class="col-6 col-md-4 col-xl">
-    <div class="card stat-card h-100 {{ accent }}"><div class="card-body">
-      <div class="stat-value {{ cls }}" id="stat-{{ key }}" data-testid="stat-{{ key }}">{{ stats[key] }}</div>
-      <div class="stat-label">{{ label }}</div>
-    </div></div>
-  </div>
+<div class="kpi-grid mb-4">
+  {% for key, label, cls, accent, ic in [('reports', 'Reports', '', '', 'file'), ('files', 'Files analysed', '', '', 'search'),
+                             ('high', 'High-risk files', 'text-danger', 'accent-high', 'alert'), ('medium', 'Medium-risk files', 'text-warning', 'accent-medium', 'activity'),
+                             ('low', 'Low-risk files', 'text-success', 'accent-low', 'check')] %}
+  <div class="card stat-card {{ accent }}"><div class="card-body">
+    <div class="stat-top"><span class="stat-label">{{ label }}</span><span class="stat-icon {{ cls }}">{{ icon(ic) }}</span></div>
+    <div class="stat-value {{ cls }}" id="stat-{{ key }}" data-testid="stat-{{ key }}">{{ stats[key] | thousands }}</div>
+  </div></div>
   {% endfor %}
 </div>
 
 <div class="row g-3">
   <div class="col-xl-8">
     <div class="card h-100">
-      <div class="card-header d-flex justify-content-between align-items-center">
-        <span>Recent reports</span>
+      <div class="card-header card-header-split">
+        <div class="card-heading">{{ icon('file') }}Recent reports</div>
         <a href="{{ url_for('reports.list_reports') }}" class="small fw-semibold" id="dashboard-all-reports-link" data-testid="dashboard-all-reports-link">View all</a>
       </div>
       {% if recent %}
@@ -46,7 +44,7 @@
             <td class="text-secondary">{{ r.id }}</td>
             <td><a class="fw-semibold" href="{{ url_for('reports.detail', report_id=r.id) }}" id="recent-report-link-{{ r.id }}" data-testid="recent-report-link-{{ r.id }}">{{ r.title }}</a></td>
             {% if current_user.can_view_all_reports %}<td class="small text-secondary">{{ r.user.email }}</td>{% endif %}
-            <td class="small">{{ r.status }}</td>
+            <td><span class="status-chip status-{{ r.status }}">{{ r.status }}</span></td>
             <td style="width:22%">{{ risk_stack(r.n_high, r.n_medium, r.n_low) }}</td>
             <td class="text-end small"><span class="text-danger fw-semibold">{{ r.n_high }}</span> / <span class="text-warning fw-semibold">{{ r.n_medium }}</span> / <span class="text-success fw-semibold">{{ r.n_low }}</span></td>
           </tr>
@@ -64,7 +62,7 @@
   </div>
   <div class="col-xl-4">
     <div class="card h-100" id="model-status-card" data-testid="model-status-card">
-      <div class="card-header">Active models</div>
+      <div class="card-header"><div class="card-heading">{{ icon('cpu') }}Active models</div></div>
       <ul class="list-group list-group-flush">
         {% for level in ('function', 'class') %}
         {% set m = models.get(level) %}
