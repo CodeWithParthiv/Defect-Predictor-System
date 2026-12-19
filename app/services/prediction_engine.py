@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from app.metrics.metric_extractor import ExtractionResult
+from app.ml.calibration import Calibrator
 from app.ml.data_preprocessor import DataPreprocessor
 from app.ml.explain import Explainer
 from app.ml.features import CLASS_LEVEL, FEATURE_LABELS, FUNCTION_LEVEL
@@ -59,6 +60,7 @@ class PredictionEngine:
         self.medium, self.high = medium, high
         self.exact_budget_sec = exact_budget_sec
         self._cache: dict[str, tuple[str, MLModel, Explainer]] = {}
+        self._calibrators: dict[str, Calibrator | None] = {}
 
     @classmethod
     def from_config(cls, cfg) -> "PredictionEngine":
@@ -80,7 +82,13 @@ class PredictionEngine:
             return None
         explainer = Explainer(model)
         self._cache[level] = (active, model, explainer)
+        self._calibrators[level] = Calibrator.load(self.registry.model_dir, level, active)
         return model, explainer
+
+    def calibrated(self, level: str, p):
+        """Calibrated defect probability, or None when no map fits the active model."""
+        cal = self._calibrators.get(level)
+        return None if cal is None else cal(p)
 
     def model_info(self) -> dict[str, Any]:
         info = {}
@@ -90,7 +98,9 @@ class PredictionEngine:
                 info[level] = None
                 continue
             meta = loaded[0].metadata
+            cal = self._calibrators.get(level)
             info[level] = {"file": meta.get("file"), "version": meta.get("version"),
+                           "calibration": cal.info if cal else None,
                            "display_name": meta.get("display_name"),
                            "cv_auc": (meta.get("cv", {}).get("metrics", {})
                                       .get("roc_auc", {}).get("mean"))}
@@ -108,7 +118,9 @@ class PredictionEngine:
         X = DataPreprocessor(level).prepare_inference(rows)
         proba = model.predict_proba(X)
         contrib, method = explainer.fast(X)
-        df = meta.assign(level=level, probability=proba, row_idx=np.arange(len(meta)))
+        cal = self.calibrated(level, proba)
+        df = meta.assign(level=level, probability=proba, row_idx=np.arange(len(meta)),
+                         calibrated=cal if cal is not None else np.nan)
         return LevelScores(df, X, np.array(contrib, dtype=float), [method] * len(df),
                            explainer, model.features)
 
@@ -140,6 +152,7 @@ class PredictionEngine:
                 "language": fm.language,
                 "partial": fm.partial,
                 "probability": round(prob, 4),
+                "calibrated": _round_or_none(driver_row["calibrated"]) if driver_row is not None else None,
                 "risk": risk_label(prob, self.medium, self.high),
                 "function_probability": _max_or_none(u[u["level"] == FUNCTION_LEVEL]),
                 "class_probability": _max_or_none(u[u["level"] == CLASS_LEVEL]),
@@ -167,6 +180,7 @@ class PredictionEngine:
                     entry["units"].append({
                         "level": lvl, "unit": row.unit, "start_line": int(row.start_line),
                         "probability": round(p, 4),
+                        "calibrated": _round_or_none(row.calibrated),
                         "risk": risk_label(p, self.medium, self.high),
                         "top_metrics": s.top(r, TOP_K_UNIT),
                         "explanation_method": s.methods[r],
@@ -246,6 +260,10 @@ class LevelScores:
 
     def top(self, row: int, k: int) -> list[dict]:
         return _top_contributions(self.contrib[row], self.X.iloc[row], self.features, k)
+
+
+def _round_or_none(v):
+    return None if v is None or pd.isna(v) else round(float(v), 4)
 
 
 def _max_or_none(df: pd.DataFrame):

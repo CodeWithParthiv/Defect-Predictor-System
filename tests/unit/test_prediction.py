@@ -83,3 +83,31 @@ def test_missing_class_model_degrades_gracefully(engine, sample_extraction, monk
     assert all(f["class_probability"] is None for f in p["files"])
     assert p["models"]["class"] is None
     assert any("class-level model" in w for w in p["warnings"])
+
+
+def test_calibration_applied_only_where_it_helped(sample_payload):
+    """models/calibration.json: the class-level map beat raw scores on held-out projects,
+    the function-level one did not, so only class units carry a calibrated probability."""
+    import json
+    from config import Config
+    cal = json.loads((Config.MODEL_DIR / "calibration.json").read_text())
+    units = [u for f in sample_payload["files"] for u in f["units"]]
+    for level in ("function", "class"):
+        values = [u["calibrated"] for u in units if u["level"] == level]
+        assert values, level
+        if cal[level]["applied"]:
+            assert all(0 <= v <= 1 for v in values)
+        else:
+            assert all(v is None for v in values)
+    models = sample_payload["models"]
+    assert (models["class"]["calibration"] is not None) == cal["class"]["applied"]
+
+
+def test_calibrator_ignores_other_model_versions(tmp_path):
+    import json
+    from app.ml.calibration import Calibrator
+    (tmp_path / "calibration.json").write_text(json.dumps({"class": {
+        "model_file": "a.joblib", "applied": True, "x": [0, 1], "y": [0, .5]}}))
+    assert Calibrator.load(tmp_path, "class", "a.joblib")(1.0) == 0.5
+    assert Calibrator.load(tmp_path, "class", "b.joblib") is None
+    assert Calibrator.load(tmp_path, "function", "a.joblib") is None

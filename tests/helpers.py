@@ -27,6 +27,8 @@ def mirror_models(dest: Path) -> Path:
             except OSError:
                 shutil.copy2(src, dst)
     shutil.copy2(real / "registry.json", dest / "registry.json")
+    if (real / "calibration.json").exists():
+        shutil.copy2(real / "calibration.json", dest / "calibration.json")
     return dest
 
 
