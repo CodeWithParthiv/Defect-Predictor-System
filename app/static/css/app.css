@@ -226,7 +226,7 @@ th.sortable[aria-sort="descending"] .sort-icon::after { content: "\25BC"; opacit
 .sev { font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 .sev-high { color: var(--sdp-high); } .sev-medium { color: var(--sdp-medium); } .sev-low { color: var(--sdp-muted); }
 
-details.units > summary { cursor: pointer; font-size: .82rem; color: var(--sdp-primary); font-weight: 550; list-style: none; display: inline-flex; align-items: center; gap: .3rem; }
+details.units > summary { cursor: pointer; font-size: .82rem; color: var(--sdp-primary); font-weight: 550; list-style: none; display: block; }  /* block: chromedriver cannot scroll an inline-flex <summary> into view */
 details.units > summary::-webkit-details-marker { display: none; }
 details.units > summary::before { content: "\25B8"; transition: transform .15s; display: inline-block; }
 details.units[open] > summary::before { transform: rotate(90deg); }
@@ -297,3 +297,5 @@ details.units[open] > summary::before { transform: rotate(90deg); }
 .segmented .btn-check:checked + .btn { background: var(--sdp-primary-soft); color: var(--sdp-primary); box-shadow: inset 0 0 0 1px var(--sdp-primary); }
 .units-panel td:last-child { white-space: normal; min-width: 20rem; }
 code { color: var(--sdp-text); background: var(--sdp-surface-2); padding: .05rem .3rem; border-radius: .25rem; font-size: .85em; }
+/* Bootstrap scrolls smoothly; instant scrolling keeps in-page jumps and WebDriver clicks predictable */
+:root { scroll-behavior: auto; }
